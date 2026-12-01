@@ -41,3 +41,8 @@ export const apiGiris       = (e, s) => client.post('/api/auth/giris', { eposta:
 export const apiBen         = ()     => client.get('/api/auth/ben').then(r => r.data);
 export const apiKullanicilar= ()     => client.get('/api/auth/kullanicilar').then(r => r.data);
 export const apiKayit       = (d)    => client.post('/api/auth/kayit', d).then(r => r.data);
+
+// ── Mevzuat Takip ──────────────────────────────────────────────────
+export const getMevzuat = (params = {}) => client.get('/api/mevzuat', { params }).then(r => r.data);
+export const tetikleMevzuat = (date) => client.post('/api/mevzuat/tetikle', { date }).then(r => r.data);
+export const sendMevzuatWhatsapp = (date, telefon) => client.post('/api/mevzuat/whatsapp', { date, telefon }).then(r => r.data);

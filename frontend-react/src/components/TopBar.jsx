@@ -6,20 +6,30 @@ const SAYFA_ADLARI = {
   degerlendirmeler:{ etiket: 'Değerlendirmeler',       simge: '📝' },
   belge:           { etiket: 'Belge & Profil',         simge: '📄' },
   test:            { etiket: 'Test Modülü',            simge: '🧪' },
+  'yetkinlik-test':{ etiket: 'Beceri & Yetkinlik Testi', simge: '🎯' },
   kiyasla:         { etiket: 'Aday Kıyasla',           simge: '⚖️' },
   akis:            { etiket: 'Görev Akışı',            simge: '🔄' },
   rapor:           { etiket: 'Performans Raporu',      simge: '📊' },
   deneme:          { etiket: 'Ücretsiz Deneme Testi', simge: '🆓' },
   evrak:           { etiket: 'Evrak Kutusu',           simge: '📦' },
+  mevzuat:         { etiket: 'Mevzuat Takip',          simge: '📜' },
 };
 
 const ROL_RENK = { admin: '#ef4444', degerlendirici: '#6366f1', izleyici: '#8892a4' };
 
-export default function TopBar({ activeTab, user, onCikis }) {
+export default function TopBar({ activeTab, user, onCikis, onSearch }) {
   const [bildirimAcik, setBildirimAcik] = useState(false);
   const [profilAcik,   setProfilAcik]   = useState(false);
+  const [searchVal,    setSearchVal]    = useState('');
 
   const sayfa = SAYFA_ADLARI[activeTab] || { etiket: activeTab, simge: '📌' };
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    if (onSearch) {
+      onSearch(searchVal);
+    }
+  };
 
   return (
     <header style={{
@@ -35,7 +45,7 @@ export default function TopBar({ activeTab, user, onCikis }) {
       zIndex: 50,
     }}>
       {/* Sol — Sayfa başlığı */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontSize: 16 }}>{sayfa.simge}</span>
         <h2 style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text)', margin: 0 }}>
           {sayfa.etiket}
@@ -46,6 +56,28 @@ export default function TopBar({ activeTab, user, onCikis }) {
         }}>
           Değerlendirme Sistemi
         </span>
+      </div>
+
+      {/* Orta — Global Mevzuat Arama */}
+      <div style={{ flex: 1, display: 'flex', justifyContent: 'center', maxWidth: 460, margin: '0 auto' }}>
+        <form onSubmit={handleSearchSubmit} style={{ width: '100%', position: 'relative', display: 'flex', alignItems: 'center' }}>
+          <span style={{ position: 'absolute', left: 10, fontSize: 13, color: 'var(--muted)', display: 'flex', alignItems: 'center', pointerEvents: 'none' }}>🔍</span>
+          <input
+            value={searchVal}
+            onChange={e => setSearchVal(e.target.value)}
+            placeholder="Mevzuat, karar ve duyurularda arayın..."
+            style={{
+              width: '100%',
+              padding: '0.35rem 0.6rem 0.35rem 1.85rem',
+              fontSize: 12.5,
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              background: 'var(--surface2)',
+              outline: 'none',
+              transition: 'all 0.15s',
+            }}
+          />
+        </form>
       </div>
 
       {/* Sağ — Bildirim + Kullanıcı */}

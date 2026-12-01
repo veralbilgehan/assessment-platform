@@ -1,9 +1,18 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 
 const API = import.meta.env.VITE_API_URL || '';
 
 /* ─── Modül kartı tanımları ─────────────────────────── */
 const MODULLER = [
+  {
+    tab: 'mevzuat',
+    baslik: 'Mevzuat Takip',
+    aciklama: 'Resmi Gazete, KVKK, BTK, EPDK, Rekabet Kurumu, BDDK ve Yargıtay günlük kararları ve AI özetleri',
+    simge: '📜',
+    renk: '#ec4899',
+    gradient: 'linear-gradient(135deg, #ec4899 0%, #be185d 100%)',
+    etiket: 'Mevzuat Takip',
+  },
   {
     tab: 'belge',
     baslik: 'Belge & Profil',
@@ -61,6 +70,7 @@ const MODULLER = [
 ];
 
 const HIZLI_ERISIM = [
+  { tab: 'mevzuat',         etiket: '📜 Mevzuat Takip' },
   { tab: 'belge',           etiket: '📄 Belge & Profil' },
   { tab: 'kiyasla',         etiket: '⚖️ Aday Kıyasla'  },
   { tab: 'akis',            etiket: '🔄 Görev Akışı'    },
@@ -184,7 +194,7 @@ function ModulKarti({ m, onClick }) {
 }
 
 /* ─── Ana bileşen ───────────────────────────────────── */
-export default function Dashboard({ user, onTabChange }) {
+export default function Dashboard({ user, onTabChange, onMevzuatSearch }) {
   const [aramaQ, setAramaQ] = useState('');
   const [istat, setIstat] = useState(null);
 
@@ -195,10 +205,14 @@ export default function Dashboard({ user, onTabChange }) {
       .catch(() => {});
   }, []);
 
-  // Arama: enter veya tıkla → evrak kutusu
+  // Arama: enter veya tıkla → mevzuat takip
   function aramaGit(e) {
     e.preventDefault();
-    onTabChange('evrak');
+    if (onMevzuatSearch) {
+      onMevzuatSearch(aramaQ);
+    } else {
+      onTabChange('mevzuat');
+    }
   }
 
   const saat = new Date().getHours();
@@ -224,10 +238,10 @@ export default function Dashboard({ user, onTabChange }) {
             {selamlama}{adKisa ? `, ${adKisa}` : ''} 👋
           </p>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, margin: '0 0 0.65rem', lineHeight: 1.3 }}>
-            Değerlendirme Paneli
+            Mevzuat Takip Paneli
           </h1>
           <p style={{ color: 'var(--muted)', fontSize: 14, margin: 0 }}>
-            AI destekli işe alım ve performans analiz platformuna hoş geldiniz.
+            AI destekli mevzuat, yönetmelik ve kurum kararları takip platformuna hoş geldiniz.
           </p>
         </div>
 
@@ -259,7 +273,7 @@ export default function Dashboard({ user, onTabChange }) {
             <input
               value={aramaQ}
               onChange={e => setAramaQ(e.target.value)}
-              placeholder="Aday adı, test, belge veya rapor ara..."
+              placeholder="Resmi Gazete, KVKK, BTK, EPDK, Rekabet Kurumu, BDDK veya Yargıtay kararlarını arayın..."
               style={{
                 width: '100%',
                 padding: '0.75rem 1rem 0.75rem 2.5rem',
@@ -287,7 +301,7 @@ export default function Dashboard({ user, onTabChange }) {
           </button>
           <button
             type="button"
-            onClick={() => onTabChange('evrak')}
+            onClick={() => onTabChange('mevzuat')}
             style={{
               padding: '0.75rem 1.25rem',
               background: 'transparent',
@@ -301,7 +315,7 @@ export default function Dashboard({ user, onTabChange }) {
             onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)'; }}
             onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--muted)'; }}
           >
-            📦 Evrak Kutusu
+            📜 Mevzuat Takip
           </button>
         </form>
 

@@ -17,6 +17,7 @@ const NAV_GRUPLARI = [
     oğeler: [
       { tab: 'belge',   simge: '📄', etiket: 'Belge & Profil' },
       { tab: 'test',    simge: '🧪', etiket: 'Test Modülü'    },
+      { tab: 'yetkinlik-test', simge: '🎯', etiket: 'Yetkinlik Testi' },
       { tab: 'kiyasla', simge: '⚖️', etiket: 'Aday Kıyasla'  },
       { tab: 'rapor',   simge: '📊', etiket: 'Perf. Raporu'  },
     ],
@@ -24,8 +25,15 @@ const NAV_GRUPLARI = [
   {
     baslik: 'ARAÇLAR',
     oğeler: [
-      { tab: 'deneme', simge: '🆓', etiket: 'Deneme Testi'  },
-      { tab: 'evrak',  simge: '📦', etiket: 'Evrak Kutusu'  },
+      { tab: 'deneme',    simge: '🆓', etiket: 'Deneme Testi'  },
+      { tab: 'evrak',     simge: '📦', etiket: 'Evrak Kutusu'  },
+      { tab: 'mevzuat',   simge: '📜', etiket: 'Mevzuat Takip' },
+    ],
+  },
+  {
+    baslik: 'HESAP',
+    oğeler: [
+      { tab: 'muhasebe', simge: '💰', etiket: 'Muhasebe' },
     ],
   },
 ];

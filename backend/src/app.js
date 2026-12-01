@@ -15,9 +15,13 @@ const testlerRouter          = require('./routes/testler');
 const kiyaslamalarRouter     = require('./routes/kiyaslamalar');
 const denemeRouter           = require('./routes/deneme');
 const evrakKutusuRouter      = require('./routes/evrakKutusu');
+const mevzuatRouter          = require('./routes/mevzuat');
+const yetkinlikTestRouter    = require('./routes/yetkinlikTest');
+const muhasebeRouter         = require('./routes/muhasebe');
+const { startScheduler }     = require('./services/schedulerService');
 
 const app  = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 3001;
 
 app.use(cors());
 app.use(express.json());
@@ -43,6 +47,9 @@ app.use('/api/testler',          testlerRouter);
 app.use('/api/kiyaslamalar',     kiyaslamalarRouter);
 app.use('/api/deneme',           denemeRouter);
 app.use('/api/evrak',            evrakKutusuRouter);
+app.use('/api/mevzuat',          mevzuatRouter);
+app.use('/api/yetkinlik-test',   yetkinlikTestRouter);
+app.use('/api/muhasebe',         muhasebeRouter);
 
 // Statik frontend dosyaları (production)
 const FRONTEND_DIST = path.join(__dirname, '../../frontend-react/dist');
@@ -61,6 +68,7 @@ app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`\nSunucu çalışıyor → http://localhost:${PORT}`);
+  startScheduler();
   console.log('Endpoint\'ler:');
   console.log(`  GET  /health`);
   console.log(`  GET  /api/sektorler`);
