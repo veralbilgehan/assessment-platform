@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { SifreAlani, Uyari, AnaDugme } from '../components/FormAlanlari.jsx';
+import { Alan, Uyari, AnaDugme } from '../components/FormAlanlari.jsx';
 
 /* ─── Logo SVG ───────────────────────────────────────── */
 function Logo({ size = 48 }) {
@@ -64,11 +64,10 @@ export default function Login() {
     setHata('');
     setYukleniyor(true);
     try {
-      await girisYap(kod);
+      await girisYap(kod.trim());
       navigate('/app');
     } catch (err) {
       setHata(err.message);
-      setKod('');
     } finally {
       setYukleniyor(false);
     }
@@ -81,8 +80,15 @@ export default function Login() {
       background: 'var(--bg)',
       fontFamily: "'Segoe UI', system-ui, sans-serif",
     }}>
+      <style>{`
+        @media (max-width: 900px) {
+          .giris-sol { display: none !important; }
+          .giris-sag { flex: 1 1 auto !important; padding: 2rem 1.25rem !important; border-left: 0 !important; }
+        }
+      `}</style>
+
       {/* ─── Sol Panel — Marka ─────────────────────────── */}
-      <div style={{
+      <div className="giris-sol" style={{
         flex: '1 1 50%',
         background: 'linear-gradient(145deg, #0d0f18 0%, #12162a 50%, #0d1520 100%)',
         display: 'flex',
@@ -173,7 +179,7 @@ export default function Login() {
       </div>
 
       {/* ─── Sağ Panel — Form ──────────────────────────── */}
-      <div style={{
+      <div className="giris-sag" style={{
         flex: '0 0 420px',
         display: 'flex',
         flexDirection: 'column',
@@ -196,7 +202,8 @@ export default function Login() {
           </div>
 
           <form onSubmit={handleSubmit}>
-            <SifreAlani etiket="GİRİŞ KODU" autoComplete="current-password" autoFocus
+            <Alan etiket="GİRİŞ KODU" zorunlu type="text" autoFocus autoComplete="off"
+              autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-label="Giriş kodu"
               value={kod} onChange={e => setKod(e.target.value)} style={{ marginBottom: '1.5rem' }} />
 
             <Uyari tur="hata">{hata}</Uyari>

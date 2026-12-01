@@ -38,7 +38,7 @@ router.post('/kod-giris', async (req, res, next) => {
     const dakika = girisKodu.engelliMi(ip);
     if (dakika) return res.status(429).json({ hata: `Çok fazla hatalı deneme. ${dakika} dakika sonra tekrar deneyin.` });
 
-    const kod = typeof req.body?.kod === 'string' ? req.body.kod : '';
+    const kod = typeof req.body?.kod === 'string' ? req.body.kod.trim() : '';
     if (!kod || kod.length > 200 || !girisKodu.dogrula(kod, ozet)) {
       girisKodu.hataKaydet(ip);
       return res.status(401).json({ hata: 'Giriş kodu hatalı' });
