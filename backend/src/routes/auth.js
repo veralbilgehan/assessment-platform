@@ -6,6 +6,7 @@
  * PUT  /api/auth/sifre   — şifre değiştir
  */
 const { Router } = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const pool = require('../db/pool');
 const { requireAuth, requireRole, tokenUret } = require('../middleware/auth');
@@ -27,19 +28,27 @@ router.post('/giris', async (req, res, next) => {
       );
       kullanici = rows[0];
     } catch (dbErr) {
-      console.warn('[auth] DB bağlantısı yok, in-memory admin fallback kullanılıyor.');
       isDbOnline = false;
     }
 
+    // Veritabanına ulaşılamazsa yönetici yedeği YALNIZCA ADMIN_PASS ortam değişkeni tanımlıysa çalışır.
+    // Koda gömülü varsayılan şifre yoktur.
     if (!isDbOnline) {
-      const defaultEmail = process.env.ADMIN_EMAIL || 'admin@sirket.com';
-      const defaultPass = process.env.ADMIN_PASS || 'Admin2024!';
+      const yedekSifre = process.env.ADMIN_PASS;
+      if (!yedekSifre) {
+        console.warn('[auth] DB bağlantısı yok; ADMIN_PASS tanımlı olmadığından çevrimdışı giriş kapalı.');
+        return res.status(503).json({ hata: 'Şu anda giriş yapılamıyor; veritabanına ulaşılamıyor. Lütfen biraz sonra tekrar deneyin.' });
+      }
+      console.warn('[auth] DB bağlantısı yok, ADMIN_PASS ile çevrimdışı yönetici girişi deneniyor.');
+      const yedekEposta = (process.env.ADMIN_EMAIL || 'admin@sirket.com').toLowerCase();
+      const ozet = (s) => crypto.createHash('sha256').update(String(s)).digest();
+      const sifreEslesti = crypto.timingSafeEqual(ozet(sifre), ozet(yedekSifre));
 
-      if (eposta.toLowerCase() === defaultEmail.toLowerCase() && sifre === defaultPass) {
+      if (eposta.toLowerCase() === yedekEposta && sifreEslesti) {
         kullanici = {
           id: 999999,
           ad: 'Sistem Yöneticisi (Çevrimdışı)',
-          eposta: defaultEmail.toLowerCase(),
+          eposta: yedekEposta,
           rol: 'admin'
         };
       } else {
