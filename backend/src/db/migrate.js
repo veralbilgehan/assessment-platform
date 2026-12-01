@@ -16,6 +16,14 @@ const pool = new Pool({
 });
 
 async function run() {
+  // Yönetici şifresi koda gömülü değildir; .env içinde ADMIN_PASS tanımlanmalıdır.
+  const adminEmail = process.env.ADMIN_EMAIL || 'admin@sirket.com';
+  const adminPass  = process.env.ADMIN_PASS;
+  if (!adminPass || adminPass.length < 12) {
+    console.error('Migration durduruldu: .env içinde en az 12 karakterlik ADMIN_PASS tanımlayın (yönetici hesabının şifresi).');
+    process.exit(1);
+  }
+
   const client = await pool.connect();
   try {
     // SQL migration
@@ -25,18 +33,18 @@ async function run() {
     await client.query(sql);
     console.log('✓ Migration 002 uygulandı');
 
-    // Admin kullanıcı oluştur (idempotent)
-    const adminEmail = process.env.ADMIN_EMAIL || 'admin@sirket.com';
-    const adminPass  = process.env.ADMIN_PASS  || 'Admin2024!';
+    // Admin kullanıcı oluştur (idempotent — hesap varsa şifresine dokunulmaz)
     const hash = await bcrypt.hash(adminPass, 12);
 
-    await client.query(
+    const { rowCount } = await client.query(
       `INSERT INTO kullanicilar (eposta, sifre_hash, ad, rol)
        VALUES ($1, $2, 'Sistem Yöneticisi', 'admin')
        ON CONFLICT (eposta) DO NOTHING`,
       [adminEmail, hash]
     );
-    console.log(`✓ Admin oluşturuldu: ${adminEmail} / ${adminPass}`);
+    console.log(rowCount
+      ? `✓ Admin oluşturuldu: ${adminEmail} (şifre: .env içindeki ADMIN_PASS)`
+      : `✓ Admin zaten var: ${adminEmail} (şifresi değiştirilmedi)`);
   } finally {
     client.release();
     await pool.end();

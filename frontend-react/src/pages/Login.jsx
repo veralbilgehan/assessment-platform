@@ -289,22 +289,6 @@ export default function Login() {
             </button>
           </form>
 
-          {/* Demo bilgisi */}
-          <div style={{
-            marginTop: '1.5rem',
-            padding: '0.75rem 1rem',
-            background: 'var(--surface2)',
-            border: '1px solid var(--border)',
-            borderRadius: 8,
-          }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 4, letterSpacing: '0.05em' }}>
-              🔑 DEMO HESABI
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'monospace' }}>
-              admin@sirket.com / Admin2024!
-            </div>
-          </div>
-
           {/* Alt not */}
           <p style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 11, marginTop: '1.5rem' }}>
             Hesabınız yok mu?{' '}
