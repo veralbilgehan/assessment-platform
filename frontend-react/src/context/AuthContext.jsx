@@ -11,11 +11,12 @@ export function AuthProvider({ children }) {
   });
   const [token, setToken] = useState(() => localStorage.getItem('token') || null);
 
-  const girisYap = useCallback(async (eposta, sifre) => {
-    const res = await fetch(`${API}/api/auth/giris`, {
+  // Tek giriş yolu: giriş kodu
+  const girisYap = useCallback(async (kod) => {
+    const res = await fetch(`${API}/api/auth/kod-giris`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ eposta, sifre }),
+      body: JSON.stringify({ kod }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.hata || 'Giriş başarısız');

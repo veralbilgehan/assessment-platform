@@ -1,5 +1,7 @@
 /**
  * Auth Routes
+ * POST /api/auth/kod-giris — TEK GİRİŞ YOLU: giriş koduyla yönetici oturumu
+ * Aşağıdakilerden giris, sifremi-unuttum, sifre-sifirla, kayit-ol ve davet-kabul KAPALIDIR (410).
  * POST /api/auth/giris   — giriş
  * POST /api/auth/kayit   — kayıt (sadece admin)
  * GET  /api/auth/ben     — mevcut kullanıcı bilgisi
@@ -16,10 +18,50 @@ const bcrypt = require('bcrypt');
 const pool = require('../db/pool');
 const { requireAuth, requireRole, tokenUret } = require('../middleware/auth');
 const { tokenHash, sifirlamaEpostasiGonder } = require('../services/hesapService');
+const girisKodu = require('../services/girisKodu');
 
 const EPOSTA_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const router = Router();
+
+/* ═══ Tek kodla giriş ═══════════════════════════════════════════════════
+ * Bu kurulumda giriş YALNIZCA giriş koduyla yapılır. Kodu bilen, yönetici hesabıyla oturum açar.
+ * Kodun özeti .env → GIRIS_KODU_OZETI; kodun kendisi hiçbir yerde saklanmaz.
+ * E-posta/şifre ile giriş, kayıt, şifre sıfırlama ve davet kabulü kapalıdır.
+ */
+router.post('/kod-giris', async (req, res, next) => {
+  try {
+    const ozet = process.env.GIRIS_KODU_OZETI;
+    if (!ozet) return res.status(503).json({ hata: 'Giriş kodu tanımlanmamış. Yönetici KOD-DEGISTIR ile bir kod belirlemeli.' });
+
+    const ip = req.ip || req.socket.remoteAddress || 'bilinmiyor';
+    const dakika = girisKodu.engelliMi(ip);
+    if (dakika) return res.status(429).json({ hata: `Çok fazla hatalı deneme. ${dakika} dakika sonra tekrar deneyin.` });
+
+    const kod = typeof req.body?.kod === 'string' ? req.body.kod : '';
+    if (!kod || kod.length > 200 || !girisKodu.dogrula(kod, ozet)) {
+      girisKodu.hataKaydet(ip);
+      return res.status(401).json({ hata: 'Giriş kodu hatalı' });
+    }
+    girisKodu.basariKaydet(ip);
+
+    const eposta = (process.env.ADMIN_EMAIL || 'admin@sirket.com').toLowerCase().trim();
+    const { rows: [kullanici] } = await pool.query(
+      `SELECT id, ad, eposta, rol FROM kullanicilar WHERE eposta = $1 AND rol = 'admin' AND aktif = TRUE`, [eposta]);
+    if (!kullanici) return res.status(503).json({ hata: 'Yönetici hesabı bulunamadı. Uygulamayı yeniden başlatın.' });
+
+    await pool.query('UPDATE kullanicilar SET son_giris = NOW() WHERE id = $1', [kullanici.id]);
+    res.json({
+      token: tokenUret(kullanici),
+      kullanici: { id: kullanici.id, ad: kullanici.ad, eposta: kullanici.eposta, rol: kullanici.rol },
+    });
+  } catch (e) { next(e); }
+});
+
+// Şifreyle oturum açtıran / hesap oluşturan uçlar kapalı (aşağıdaki işleyicilere hiç ulaşılmaz)
+router.post(['/giris', '/kayit-ol', '/sifremi-unuttum', '/sifre-sifirla', '/davet-kabul'], (req, res) => {
+  res.status(410).json({ hata: 'Bu kurulumda giriş yalnızca giriş koduyla yapılır.' });
+});
 
 // POST /api/auth/giris
 router.post('/giris', async (req, res, next) => {
