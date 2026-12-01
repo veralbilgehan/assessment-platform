@@ -19,21 +19,31 @@ const NAV_GRUPLARI = [
       { tab: 'test',    simge: '🧪', etiket: 'Test Modülü'    },
       { tab: 'yetkinlik-test', simge: '🎯', etiket: 'Yetkinlik Testi' },
       { tab: 'kiyasla', simge: '⚖️', etiket: 'Aday Kıyasla'  },
+      { tab: 'cvkarsilastir', simge: '📑', etiket: 'Çoklu CV Karşılaştır' },
       { tab: 'rapor',   simge: '📊', etiket: 'Perf. Raporu'  },
     ],
   },
   {
     baslik: 'ARAÇLAR',
     oğeler: [
-      { tab: 'deneme',    simge: '🆓', etiket: 'Deneme Testi'  },
-      { tab: 'evrak',     simge: '📦', etiket: 'Evrak Kutusu'  },
-      { tab: 'mevzuat',   simge: '📜', etiket: 'Mevzuat Takip' },
+      { tab: 'cv',       simge: '🪪', etiket: 'CV Oluştur'    },
+      { tab: 'deneme',   simge: '🆓', etiket: 'Deneme Testi'  },
+      { tab: 'evrak',    simge: '📦', etiket: 'Evrak Kutusu'  },
+      { tab: 'mevzuat',  simge: '📜', etiket: 'Mevzuat Takip' },
     ],
   },
   {
     baslik: 'HESAP',
     oğeler: [
-      { tab: 'muhasebe', simge: '💰', etiket: 'Muhasebe' },
+      { tab: 'muhasebe', simge: '💰', etiket: 'Muhasebe', adminOnly: true },
+    ],
+  },
+  {
+    baslik: 'YÖNETİM',
+    oğeler: [
+      { tab: 'kullanicilar', simge: '👥', etiket: 'Kullanıcılar',        adminOnly: true },
+      { tab: 'sablonlar',    simge: '✉️', etiket: 'E-posta Şablonları',  adminOnly: true },
+      { tab: 'ayarlar',      simge: '⚙️', etiket: 'Ayarlar',             adminOnly: true },
     ],
   },
 ];
@@ -231,7 +241,7 @@ export default function Sidebar({ activeTab, onTabChange, selectedId, onSelect, 
 
       {/* ── Navigasyon listesi ── */}
       <div style={{ overflowY: 'auto', flex: 1 }}>
-        {NAV_GRUPLARI.map(grup => (
+        {NAV_GRUPLARI.filter(g => g.oğeler.some(o => !o.adminOnly || user?.rol === 'admin')).map(grup => (
           <div key={grup.baslik} style={{ padding: '0.75rem 0.6rem 0.25rem' }}>
             {/* Grup başlığı */}
             <div style={{
@@ -244,7 +254,7 @@ export default function Sidebar({ activeTab, onTabChange, selectedId, onSelect, 
 
             {/* Düğmeler */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {grup.oğeler.map(o => (
+              {grup.oğeler.filter(o => !o.adminOnly || user?.rol === 'admin').map(o => (
                 <NavBtn
                   key={o.tab}
                   simge={o.simge}

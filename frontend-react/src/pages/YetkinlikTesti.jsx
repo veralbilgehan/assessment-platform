@@ -139,7 +139,7 @@ export default function YetkinlikTesti() {
   if (error) return (
     <Kart baslik="Matris verisi alınamadı">
       <p style={{ color:'var(--red)', margin:0 }}>{error.response?.data?.hata || error.message}</p>
-      <p style={{ color:'var(--muted)', fontSize:13 }}>Excel aktarımı yapılmamış olabilir: <code>node src/db/migrate7.js &lt;xlsx-yolu&gt;</code></p>
+      <p style={{ color:'var(--muted)', fontSize:13 }}>Excel aktarımı yapılmamış olabilir: <code>node src/db/migrate9.js &lt;xlsx-yolu&gt;</code></p>
     </Kart>
   );
 

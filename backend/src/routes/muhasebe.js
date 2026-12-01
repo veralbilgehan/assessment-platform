@@ -12,10 +12,11 @@
  */
 const { Router } = require('express');
 const pool = require('../db/pool');
-const { requireAuth } = require('../middleware/auth');
+const { requireRole } = require('../middleware/auth');
 
 const router = Router();
-router.use(requireAuth);
+// Şirketin finansal verisi: yalnızca yöneticiler erişir
+router.use(requireRole('admin'));
 
 const TURLER = ['ALACAK', 'GELİR', 'BORÇ', 'GİDER'];
 const AYLAR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];

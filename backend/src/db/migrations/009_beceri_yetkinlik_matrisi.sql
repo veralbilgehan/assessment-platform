@@ -1,5 +1,5 @@
 -- ================================================================
--- 007  Mesleki Beceri & Yetkinlik Matrisi (Excel: Mesleki_beceri_yetkinlik_e-tablo.xlsx)
+-- 009  Mesleki Beceri & Yetkinlik Matrisi (Excel: Mesleki_beceri_yetkinlik_e-tablo.xlsx)
 --      Tüm tablolar "bym_" önekiyle; mevcut yetkinlikler / soru_havuzu tablolarına dokunulmaz.
 -- ================================================================
 

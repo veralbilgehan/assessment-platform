@@ -10,14 +10,22 @@ import Degerlendirmeler from './pages/Degerlendirmeler.jsx';
 import BelgeAnaliz from './pages/BelgeAnaliz.jsx';
 import TestModulu from './pages/TestModulu.jsx';
 import AdayKiyasla from './pages/AdayKiyasla.jsx';
+import CVKarsilastir from './pages/CVKarsilastir.jsx';
 import PerformansRaporu from './pages/PerformansRaporu.jsx';
 import UcretsizDenemeTesti from './pages/UcretsizDenemeTesti.jsx';
 import EvrakKutusu from './pages/EvrakKutusu.jsx';
 import MevzuatTakip from './pages/MevzuatTakip.jsx';
 import Muhasebe from './pages/Muhasebe.jsx';
 import YetkinlikTesti from './pages/YetkinlikTesti.jsx';
+import Ayarlar from './pages/Ayarlar.jsx';
+import CVOlustur from './pages/CVOlustur.jsx';
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
+import TestCoz from './pages/TestCoz.jsx';
+import Kullanicilar from './pages/Kullanicilar.jsx';
+import EmailSablonlari from './pages/EmailSablonlari.jsx';
+import SifreSifirla from './pages/SifreSifirla.jsx';
+import DavetKabul from './pages/DavetKabul.jsx';
 
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
@@ -84,8 +92,10 @@ function MainApp() {
           {tab === 'test'            && <TestModulu />}
           {tab === 'yetkinlik-test'  && <YetkinlikTesti />}
           {tab === 'kiyasla'         && <AdayKiyasla />}
+          {tab === 'cvkarsilastir'   && <CVKarsilastir />}
           {tab === 'rapor'           && <PerformansRaporu />}
           {tab === 'deneme'          && <UcretsizDenemeTesti />}
+          {tab === 'cv'              && <CVOlustur />}
           {tab === 'evrak'           && <EvrakKutusu />}
           {tab === 'muhasebe'        && <Muhasebe user={user} />}
           {tab === 'mevzuat'         && (
@@ -94,6 +104,9 @@ function MainApp() {
               onClearQuery={() => setMevzuatQuery('')}
             />
           )}
+          {tab === 'ayarlar'         && <Ayarlar />}
+          {tab === 'kullanicilar'    && <Kullanicilar />}
+          {tab === 'sablonlar'       && <EmailSablonlari />}
         </main>
       </div>
     </div>
@@ -111,6 +124,9 @@ export default function App() {
             <Route path="/app" element={
               <ProtectedRoute><MainApp /></ProtectedRoute>
             } />
+            <Route path="/test" element={<TestCoz />} />
+            <Route path="/sifre-sifirla" element={<SifreSifirla />} />
+            <Route path="/davet" element={<DavetKabul />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>

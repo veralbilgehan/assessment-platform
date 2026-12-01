@@ -2,6 +2,7 @@ require('dotenv').config({ override: true });
 const express = require('express');
 const cors    = require('cors');
 const path    = require('path');
+const fs      = require('fs');
 const pool    = require('./db/pool');
 const { errorHandler } = require('./middleware/errorHandler');
 
@@ -19,6 +20,11 @@ const mevzuatRouter          = require('./routes/mevzuat');
 const yetkinlikTestRouter    = require('./routes/yetkinlikTest');
 const muhasebeRouter         = require('./routes/muhasebe');
 const { startScheduler }     = require('./services/schedulerService');
+const ayarlarRouter          = require('./routes/ayarlar');
+const cvlerRouter            = require('./routes/cvler');
+const cvKarsilastirRouter    = require('./routes/cvKarsilastir');
+const kullanicilarRouter     = require('./routes/kullanicilar');
+const emailSablonlariRouter  = require('./routes/emailSablonlari');
 
 const app  = express();
 const PORT = process.env.PORT || 3001;
@@ -50,6 +56,11 @@ app.use('/api/evrak',            evrakKutusuRouter);
 app.use('/api/mevzuat',          mevzuatRouter);
 app.use('/api/yetkinlik-test',   yetkinlikTestRouter);
 app.use('/api/muhasebe',         muhasebeRouter);
+app.use('/api/ayarlar',          ayarlarRouter);
+app.use('/api/cvler',            cvlerRouter);
+app.use('/api/cv-karsilastir',    cvKarsilastirRouter);
+app.use('/api/kullanicilar',     kullanicilarRouter);
+app.use('/api/email-sablonlari', emailSablonlariRouter);
 
 // Statik frontend dosyaları (production)
 const FRONTEND_DIST = path.join(__dirname, '../../frontend-react/dist');
@@ -65,6 +76,16 @@ app.get('*', (req, res) => {
 
 // Hata yakalayıcı
 app.use(errorHandler);
+
+// CV Oluşturucu tablosu (migration 006) — idempotent, her açılışta güvenle çalışır
+pool.query(fs.readFileSync(path.join(__dirname, 'db/migrations/006_cv_olusturucu.sql'), 'utf8'))
+  .then(() => console.log('✓ Migration 006 (cv_profilleri) hazır'))
+  .catch(err => console.error('Migration 006 uygulanamadı:', err.message));
+
+// Kullanıcı yönetimi tabloları (migration 007) — idempotent
+pool.query(fs.readFileSync(path.join(__dirname, 'db/migrations/007_kullanici_yonetimi.sql'), 'utf8'))
+  .then(() => console.log('✓ Migration 007 (kullanıcı yönetimi) hazır'))
+  .catch(err => console.error('Migration 007 uygulanamadı:', err.message));
 
 app.listen(PORT, () => {
   console.log(`\nSunucu çalışıyor → http://localhost:${PORT}`);

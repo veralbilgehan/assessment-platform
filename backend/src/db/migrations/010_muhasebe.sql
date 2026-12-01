@@ -1,4 +1,4 @@
--- 008: BigSafer Muhasebe (bigsafer-sheets Google E-Tablosundan)
+-- 010: BigSafer Muhasebe (bigsafer-sheets Google E-Tablosundan)
 -- Sayfa karşılıkları:
 --   Pano                    → muh_firma_bilgisi (+ /api/muhasebe/pano hesapları)
 --   Müşteriler              → muh_musteriler
