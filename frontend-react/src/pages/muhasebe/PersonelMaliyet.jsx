@@ -12,6 +12,14 @@ const DONEMLER = [
 ];
 const GRUPLAR = [['kisi', 'Kişi bazında'], ['departman', 'Departman bazında'], ['yaka', 'Yaka bazında'], ['kademe', 'Kademe bazında']];
 
+/** Kademe: tanınanlar kısa anahtarla, İK programının kendi kademeleri yazıldığı gibi saklanır */
+const kademeAdi = (kademeler, k) => (k ? kademeler[k] || k : '—');
+/** Verideki kademeler: önce tanınanlar hiyerarşi sırasıyla, sonra diğerleri alfabetik */
+const verideKademeler = (kayitlar) => {
+  const var_ = new Set(kayitlar.map(k => k.kademe).filter(Boolean));
+  return [...KADEME_SIRA.filter(k => var_.has(k)), ...[...var_].filter(k => !KADEME_SIRA.includes(k)).sort((a, b) => a.localeCompare(b, 'tr'))];
+};
+
 export default function PersonelMaliyet() {
   const [gorunum, setGorunum] = useState('hesap');
   const q = useQuery({ queryKey: ['pm', 'personel'], queryFn: pm.personel });
@@ -95,7 +103,7 @@ function Hesaplama({ veri, onPersonel }) {
           <div className="pm-filtreler">
             {departmanlar.length > 0 && <Secici etiket="Departman" secenekler={departmanlar.map(d => [d, d])} secili={secim.departmanlar} onChange={set('departmanlar')} />}
             <Secici etiket="Yaka" secenekler={Object.entries(yakalar)} secili={secim.yakalar} onChange={set('yakalar')} />
-            <Secici etiket="Kademe" secenekler={KADEME_SIRA.map(k => [k, kademeler[k]])} secili={secim.kademeler} onChange={set('kademeler')} />
+            <Secici etiket="Kademe" secenekler={verideKademeler(kayitlar).map(k => [k, kademeAdi(kademeler, k)])} secili={secim.kademeler} onChange={set('kademeler')} />
             <p className="muh-not"><strong>{kapsam.length}</strong> kişi hesaba girecek.</p>
           </div>
         </div>
@@ -134,13 +142,13 @@ function Hesaplama({ veri, onPersonel }) {
 function Sonuc({ s, grupla, kademeler, yakalar }) {
   const tanim = s.bilesen_tanimlari;
   const nakitBilesen = tanim.filter(b => b.grup === 'nakit' && s.bilesenler[b.anahtar] !== 0);
-  const grupAdi = (ad) => (grupla === 'kademe' ? kademeler[ad] || ad : grupla === 'yaka' ? yakalar[ad] || ad : ad);
+  const grupAdi = (ad) => (grupla === 'kademe' ? kademeAdi(kademeler, ad) : grupla === 'yaka' ? yakalar[ad] || ad : ad);
   const donemMetni = s.donem.tur === 'tum' ? `her kişinin işe girişinden ${tarihTR(s.hesap_tarihi)} tarihine (ya da çıkışına) kadar`
     : `${tarihTR(s.donem.baslangic)} – ${tarihTR(s.donem.bitis)}`;
 
   const csvIndir = () => {
     const bas = ['Sicil No', 'Ad Soyad', 'Departman', 'Yaka', 'Kademe', 'Çalışılan gün', ...tanim.map(b => b.ad), 'Dönem maliyeti', 'Karşılıklar dahil', 'Çıkış halinde yükümlülük'];
-    const satir = s.kisiler.map(k => [k.sicil_no, k.ad_soyad, k.departman, yakalar[k.yaka] || '', kademeler[k.kademe] || '', k.calisilan_gun,
+    const satir = s.kisiler.map(k => [k.sicil_no, k.ad_soyad, k.departman, yakalar[k.yaka] || '', k.kademe ? kademeAdi(kademeler, k.kademe) : '', k.calisilan_gun,
       ...tanim.map(b => k.bilesenler[b.anahtar]), k.toplam.nakit, k.toplam.karsilik_dahil, k.cikis_halinde?.toplam ?? 0]);
     const hucre = (v) => (typeof v === 'number' ? String(v).replace('.', ',') : `"${String(v ?? '').replace(/"/g, '""')}"`);
     const metin = '﻿' + [bas, ...satir].map(r => r.map(hucre).join(';')).join('\r\n');
@@ -222,7 +230,7 @@ function Sonuc({ s, grupla, kademeler, yakalar }) {
                 <tr key={k.id} title={k.uyarilar.join('\n')}>
                   <td><strong>{k.ad_soyad}</strong>{k.uyarilar.length > 0 && <span className="pm-isaret" aria-label={k.uyarilar.join('; ')}> ⓘ</span>}
                     <div className="soluk" style={{ fontSize: 11 }}>{k.sicil_no || ''} · {yakalar[k.yaka] || ''}</div></td>
-                  <td>{k.departman || '—'}</td><td className="kisa">{kademeler[k.kademe] || '—'}</td>
+                  <td>{k.departman || '—'}</td><td className="kisa">{kademeAdi(kademeler, k.kademe)}</td>
                   <td className="sayi">{k.calisilan_gun}</td>
                   <td className="sayi">{tl(b.brut_ucret + b.ikramiye)}</td><td className="sayi">{tl(b.fazla_mesai)}</td>
                   <td className="sayi">{tl(b.sgk_isveren + b.issizlik_isveren)}</td>
@@ -257,6 +265,7 @@ function PersonelListesi({ veri }) {
   const s = ara.trim().toLocaleLowerCase('tr');
   const liste = kayitlar.filter(k => !s || `${k.ad_soyad} ${k.sicil_no || ''} ${k.departman || ''}`.toLocaleLowerCase('tr').includes(s));
   const departmanlar = [...new Set(kayitlar.map(k => k.departman).filter(Boolean))];
+  const kademeSecenekleri = [...new Set([...KADEME_SIRA, ...verideKademeler(kayitlar)])].map(k => kademeAdi(kademeler, k));
 
   return (
     <>
@@ -275,7 +284,7 @@ function PersonelListesi({ veri }) {
               {liste.map(k => (
                 <tr key={k.id} className="tiklanir" tabIndex={0} onClick={() => setDuzenle(k)} onKeyDown={e => { if (e.key === 'Enter') setDuzenle(k); }}>
                   <td className="kisa">{k.sicil_no || '—'}</td><td><strong>{k.ad_soyad}</strong></td><td>{k.departman || '—'}</td>
-                  <td className="kisa">{yakalar[k.yaka] || '—'}</td><td className="kisa">{kademeler[k.kademe] || '—'}</td>
+                  <td className="kisa">{yakalar[k.yaka] || '—'}</td><td className="kisa">{kademeAdi(kademeler, k.kademe)}</td>
                   <td className="kisa">{tarihTR(k.ise_giris)}</td><td className="kisa">{tarihTR(k.cikis)}</td>
                   <td className="sayi">{tl(k.brut_ucret)}</td>
                   <td className="sayi">{tl(k.yemek + k.yol + k.saglik_sigortasi + k.bes + k.diger_yan_hak)}</td>
@@ -288,7 +297,7 @@ function PersonelListesi({ veri }) {
         </div>
       )}
       <p className="muh-not">Düzenlemek için satıra tıklayın. Tutarlar aylık işveren maliyetidir; ikramiye yıllık toplamdır.</p>
-      {duzenle && <PersonelPaneli kayit={duzenle} kademeler={kademeler} yakalar={yakalar} departmanlar={departmanlar} onKapat={() => setDuzenle(null)} />}
+      {duzenle && <PersonelPaneli kayit={duzenle} kademeler={kademeler} kademeSecenekleri={kademeSecenekleri} yakalar={yakalar} departmanlar={departmanlar} onKapat={() => setDuzenle(null)} />}
       {aktar && <IkAktarPaneli onKapat={() => setAktar(false)} />}
     </>
   );
@@ -301,12 +310,12 @@ const PARA_ALANLARI = [
   ['aylik_fazla_mesai_saat', 'Aylık ortalama fazla mesai (saat)'], ['kullanilmamis_izin_gun', 'Kullanılmamış izin bakiyesi (gün)'],
 ];
 
-function PersonelPaneli({ kayit, kademeler, yakalar, departmanlar, onKapat }) {
+function PersonelPaneli({ kayit, kademeler, kademeSecenekleri, yakalar, departmanlar, onKapat }) {
   const qc = useQueryClient();
   const yeni = !kayit.id;
   const [form, setForm] = useState(() => ({
     sicil_no: kayit.sicil_no || '', ad_soyad: kayit.ad_soyad || '', departman: kayit.departman || '',
-    yaka: kayit.yaka || '', kademe: kayit.kademe || '', ise_giris: kayit.ise_giris || '', cikis: kayit.cikis || '',
+    yaka: kayit.yaka || '', kademe: kayit.kademe ? kademeAdi(kademeler, kayit.kademe) : '', ise_giris: kayit.ise_giris || '', cikis: kayit.cikis || '',
     dogum_tarihi: kayit.dogum_tarihi || '',
     ...Object.fromEntries(PARA_ALANLARI.map(([a]) => [a, kayit[a] ?? ''])),
   }));
@@ -334,12 +343,13 @@ function PersonelPaneli({ kayit, kademeler, yakalar, departmanlar, onKapat }) {
         <Alan etiket="Sicil no"><input value={form.sicil_no} onChange={set('sicil_no')} /></Alan>
         <Alan etiket="Departman"><input list="pm-departmanlar" value={form.departman} onChange={set('departman')} /></Alan>
         <Alan etiket="Yaka"><select value={form.yaka} onChange={set('yaka')}><option value="">—</option>{Object.entries(yakalar).map(([d, a]) => <option key={d} value={d}>{a}</option>)}</select></Alan>
-        <Alan etiket="Kademe"><select value={form.kademe} onChange={set('kademe')}><option value="">—</option>{KADEME_SIRA.map(d => <option key={d} value={d}>{kademeler[d]}</option>)}</select></Alan>
+        <Alan etiket="Kademe"><input list="pm-kademeler" value={form.kademe} onChange={set('kademe')} placeholder="Listeden seçin ya da yazın" /></Alan>
         <Alan etiket="Doğum tarihi (izin yaş kuralı)"><input type="date" value={form.dogum_tarihi} onChange={set('dogum_tarihi')} /></Alan>
         <Alan etiket="İşe giriş tarihi *"><input type="date" value={form.ise_giris} onChange={set('ise_giris')} /></Alan>
         <Alan etiket="Çıkış tarihi"><input type="date" value={form.cikis} onChange={set('cikis')} /></Alan>
       </div>
       <datalist id="pm-departmanlar">{departmanlar.map(d => <option key={d} value={d} />)}</datalist>
+      <datalist id="pm-kademeler">{kademeSecenekleri.map(d => <option key={d} value={d} />)}</datalist>
       <div className="pm-uc">
         {PARA_ALANLARI.map(([a, etiket]) => (
           <Alan key={a} etiket={etiket + (a === 'brut_ucret' ? ' *' : '')}><input type="number" min="0" step="0.01" value={form[a]} onChange={set(a)} /></Alan>
@@ -393,6 +403,7 @@ function IkAktarPaneli({ onKapat }) {
       {aktar.data && <div className="pm-basari" role="status">Aktarıldı: {aktar.data.eklenen} yeni kart, {aktar.data.guncellenen} güncellenen kart.</div>}
       {o && !aktar.data && <>
         <p style={{ margin: 0, fontSize: 13 }}><strong>{o.gecerli.length}</strong> satır aktarıma hazır{o.hatali.length > 0 && <>, <strong className="eksi">{o.hatali.length}</strong> satır hatalı — dosyayı düzeltip yeniden seçin</>}.</p>
+        {o.atlanan?.length > 0 && <p className="muh-not" style={{ margin: 0 }}>Özet satırı olduğu için atlanan: {o.atlanan.map(a => `satır ${a.satir} (${a.metin})`).join(', ')}</p>}
         {o.taninmayan_sutunlar.length > 0 && <p className="muh-not" style={{ margin: 0 }}>Kullanılmayan sütunlar: {o.taninmayan_sutunlar.join(', ')}</p>}
         {o.hatali.length > 0 && (
           <div className="muh-tablo-kap"><table>

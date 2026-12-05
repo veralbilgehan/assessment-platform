@@ -56,11 +56,18 @@ function tarihCoz(v) {
   return 'hata';
 }
 const gecerliTarih = (s) => s && !Number.isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().startsWith(s);
+/** Tanınan kademe → kısa anahtar; İK programının kendi kademesi (ör. "Şef / Takım Lideri") → yazıldığı gibi */
 const kademeCoz = (v) => {
-  if (!metin(v)) return null;
-  const x = sade(v);
-  if (KADEMELER[v]) return v;
-  return Object.keys(KADEMELER).find(k => sade(KADEMELER[k]) === x || sade(k) === x) || 'hata';
+  const m = metin(v);
+  if (!m) return null;
+  if (KADEMELER[m]) return m;
+  const x = sade(m);
+  return Object.keys(KADEMELER).find(k => sade(KADEMELER[k]) === x || sade(k) === x) || m;
+};
+/** İK dökümlerinin alt satırındaki "TOPLAM", "ORTALAMA" gibi özet satırları */
+const ozetSatiriMi = (r) => {
+  const ilk = metin(r.find(c => metin(c)));
+  return !!ilk && /^(genel\s*)?(toplam|ortalama|ort\.)/i.test(ilk.toLocaleLowerCase('tr'));
 };
 const yakaCoz = (v) => {
   if (!metin(v)) return null;
@@ -78,7 +85,6 @@ function dogrula(g) {
   };
   if (!k.ad_soyad) h.push('Ad soyad zorunlu');
   if (k.yaka === 'hata') h.push(`Yaka "${g.yaka}" tanınmadı (Mavi / Beyaz)`);
-  if (k.kademe === 'hata') h.push(`Kademe "${g.kademe}" tanınmadı (${Object.values(KADEMELER).join(', ')})`);
   for (const [a, ad] of [['ise_giris', 'İşe giriş'], ['cikis', 'Çıkış'], ['dogum_tarihi', 'Doğum tarihi']]) {
     if (k[a] && (k[a] === 'hata' || !gecerliTarih(k[a]))) h.push(`${ad} tarihi "${g[a]}" okunamadı`);
   }
@@ -233,9 +239,10 @@ router.post('/ik-aktar', upload.single('dosya'), async (req, res, next) => {
     return hata(res, 400, `Zorunlu sütun bulunamadı: ${eksikSutun.map(a => SABLON_BASLIKLAR.find(b => b[0] === a)[1]).join(', ')}`);
   }
 
-  const gecerli = [], hatali = [], gorulen = new Set();
+  const gecerli = [], hatali = [], atlanan = [], gorulen = new Set();
   satirlar.slice(basSatir + 1).forEach((r, i) => {
     if (!r.some(c => metin(c))) return;
+    if (ozetSatiriMi(r)) { atlanan.push({ satir: basSatir + i + 2, metin: metin(r.find(c => metin(c))) }); return; }
     const ham = Object.fromEntries(Object.entries(sutun).map(([a, idx]) => [a, r[idx]]));
     const { kayit, hatalar } = dogrula(ham);
     if (!kayit.sicil_no) hatalar.push('Sicil no zorunlu (aktarımda eşleştirme anahtarı)');
@@ -247,7 +254,7 @@ router.post('/ik-aktar', upload.single('dosya'), async (req, res, next) => {
   });
 
   const kaydet = req.body?.kaydet === '1';
-  if (!kaydet) return res.json({ gecerli, hatali, taninmayan_sutunlar: taninmayan, kaydedildi: false });
+  if (!kaydet) return res.json({ gecerli, hatali, atlanan, taninmayan_sutunlar: taninmayan, kaydedildi: false });
   if (hatali.length) return hata(res, 400, 'Hatalı satırlar düzeltilmeden aktarım yapılmaz');
 
   const c = await pool.connect();
@@ -267,7 +274,7 @@ router.post('/ik-aktar', upload.single('dosya'), async (req, res, next) => {
       if (r.yeni) eklenen++; else guncellenen++;
     }
     await c.query('COMMIT');
-    res.json({ kaydedildi: true, eklenen, guncellenen, taninmayan_sutunlar: taninmayan });
+    res.json({ kaydedildi: true, eklenen, guncellenen, atlanan, taninmayan_sutunlar: taninmayan });
   } catch (e) {
     await c.query('ROLLBACK').catch(() => {});
     next(e);
