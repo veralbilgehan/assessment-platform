@@ -33,7 +33,7 @@ node src/db/migrate4.js   # migration 004
 node src/db/migrate5.js   # migration 005
 node src/db/migrate6.js   # migration 006 (CV builder)
 node src/db/migrate7.js   # migration 007 — kullanıcı yönetimi, davetler, e-posta şablonları
-node src/db/migrate11.js  # migration 011–012 — personel maliyeti (pm_personel, pm_varliklar, pm_parametreler + 2026 yasal değerleri; kademe serbest metin)
+node src/db/migrate11.js  # migration 011–013 — personel maliyeti (pm_personel, pm_varliklar, pm_parametreler + 2016–2026 yasal değerleri; kademe serbest metin)
 ```
 
 ### Docker (production)

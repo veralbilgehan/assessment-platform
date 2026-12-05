@@ -1,5 +1,5 @@
 /**
- * Migration 011 + 012: Personel maliyeti (pm_personel, pm_varliklar, pm_parametreler; 012 kademeyi serbest metin yapar)
+ * Migration 011–013: Personel maliyeti (pm_personel, pm_varliklar, pm_parametreler; 012 kademeyi serbest metin yapar; 013 2016–2025 yasal parametreleri)
  *   node src/db/migrate11.js
  * Tekrar çalıştırılabilir; var olan kayıtlara dokunmaz.
  */
@@ -21,7 +21,8 @@ async function run() {
   try {
     await client.query(fs.readFileSync(path.join(__dirname, 'migrations', '011_personel_maliyet.sql'), 'utf8'));
     await client.query(fs.readFileSync(path.join(__dirname, 'migrations', '012_pm_kademe_serbest.sql'), 'utf8'));
-    console.log('✓ Migration 011–012 uygulandı (personel maliyeti tabloları)');
+    await client.query(fs.readFileSync(path.join(__dirname, 'migrations', '013_pm_gecmis_parametreler.sql'), 'utf8'));
+    console.log('✓ Migration 011–013 uygulandı (personel maliyeti tabloları)');
   } finally {
     client.release();
     await pool.end();
