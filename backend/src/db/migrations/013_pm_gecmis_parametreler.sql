@@ -61,7 +61,7 @@ INSERT INTO pm_parametreler (baslangic, anahtar, deger, kaynak) VALUES
   ('2016-01-01','sgk_isveren_orani',      20.5,  '5510 s.K. m.81: KVSK %2 (01.09.2013''ten itibaren) + MYÖ %11 + GSS %7,5'),
   ('2024-09-01','sgk_isveren_orani',      20.75, '5510 s.K. m.81: KVSK %2,25 (7524 s.K. m.28; SGK genel yazısı — 2024/Eylül döneminden itibaren) + MYÖ %11 + GSS %7,5'),
   ('2016-01-01','issizlik_isveren_orani', 2,     '4447 s.K. m.49'),
-  ('2016-01-01','sgk_tesvik_puani',       0,     'Firmaya göre girilir — 5510 s.K. m.81/ı: 2025 sonuna kadar özel sektörde 5 puan; firma teşvik kullandıysa bu değeri 5 yapın'),
+  ('2016-01-01','sgk_tesvik_puani',       5,     '5510 s.K. m.81/ı — özel sektör işvereni 5 puan indirim (2025 sonuna kadar); firma bu teşvikten yararlandı'),
   ('2003-06-10','fazla_mesai_carpani',    1.5,   '4857 s.K. m.41 (RG 10.06.2003/25134) — saat ücretinin %50 fazlası'),
   ('2003-06-10','aylik_calisma_saati',    225,   '4857 s.K. m.63 haftalık 45 saat; Yargıtay uygulaması 30 gün × 7,5 saat')
 ON CONFLICT (baslangic, anahtar) DO NOTHING;
