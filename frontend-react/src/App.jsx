@@ -19,7 +19,6 @@ import Muhasebe from './pages/Muhasebe.jsx';
 import YetkinlikTesti from './pages/YetkinlikTesti.jsx';
 import Ayarlar from './pages/Ayarlar.jsx';
 import CVOlustur from './pages/CVOlustur.jsx';
-import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import TestCoz from './pages/TestCoz.jsx';
 import Kullanicilar from './pages/Kullanicilar.jsx';
@@ -119,7 +118,8 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
-            <Route path="/" element={<Landing />} />
+            {/* Açılış sayfası yok: girişliyse uygulama, değilse ProtectedRoute giriş sayfasına yönlendirir */}
+            <Route path="/" element={<Navigate to="/app" replace />} />
             <Route path="/giris" element={<Login />} />
             <Route path="/app" element={
               <ProtectedRoute><MainApp /></ProtectedRoute>
