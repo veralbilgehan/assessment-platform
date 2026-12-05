@@ -7,6 +7,7 @@ import Ozet from './muhasebe/Ozet.jsx';
 import Ekstre from './muhasebe/Ekstre.jsx';
 import Hizmetler from './muhasebe/Hizmetler.jsx';
 import Teklifler from './muhasebe/Teklifler.jsx';
+import PersonelMaliyet from './muhasebe/PersonelMaliyet.jsx';
 
 /* bigsafer-sheets e-tablosunun sayfaları → program sekmeleri */
 const SEKMELER = [
@@ -17,6 +18,7 @@ const SEKMELER = [
   { id: 'ekstre',     ad: 'Ekstre' },
   { id: 'hizmetler',  ad: 'Hizmetler & Fiyatlar' },
   { id: 'teklifler',  ad: 'Teklifler' },
+  { id: 'personel',   ad: 'Personel Maliyeti' },
 ];
 
 export default function Muhasebe() {
@@ -47,6 +49,7 @@ export default function Muhasebe() {
         {sekme === 'ekstre'     && <Ekstre key={ekstreCari} cari={ekstreCari} onCari={setEkstreCari} />}
         {sekme === 'hizmetler'  && <Hizmetler />}
         {sekme === 'teklifler'  && <Teklifler />}
+        {sekme === 'personel'   && <PersonelMaliyet />}
       </div>
     </div>
   );

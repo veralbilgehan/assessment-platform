@@ -33,6 +33,7 @@ node src/db/migrate4.js   # migration 004
 node src/db/migrate5.js   # migration 005
 node src/db/migrate6.js   # migration 006 (CV builder)
 node src/db/migrate7.js   # migration 007 — kullanıcı yönetimi, davetler, e-posta şablonları
+node src/db/migrate11.js  # migration 011 — personel maliyeti (pm_personel, pm_varliklar, pm_parametreler + 2026 yasal değerleri)
 ```
 
 ### Docker (production)
@@ -96,6 +97,7 @@ A keepalive `setInterval` writes `: ping\n\n` every 20 s to prevent proxy/Cloud 
 | `/api/ayarlar` | ayarlar.js — SMTP settings (admin) |
 | `/api/kullanicilar` | kullanicilar.js — user list/create/update, sign-up approval, invitations (admin) |
 | `/api/email-sablonlari` | emailSablonlari.js — editable email templates + preview (admin) |
+| `/api/personel-maliyet` | personelMaliyet.js — personnel cards (manual or HR-file import), dated legal parameters, cost calculation (admin); rules in `src/services/personelMaliyet.js` |
 
 `/api/auth` also exposes the public flows `sifremi-unuttum`, `sifre-sifirla`, `kayit-ol` (account starts inactive until an admin approves it), `davet/:token` and `davet-kabul`. One-time link tokens are stored only as SHA-256 hashes (`kullanici_tokenlari`, `davetler`).
 
