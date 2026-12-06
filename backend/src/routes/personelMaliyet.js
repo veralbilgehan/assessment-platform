@@ -11,6 +11,8 @@ const { hesapla } = require('../services/personelMaliyet');
 const { raporUret } = require('../services/personelMaliyetRaporu');
 const { degerlemeBelgesi, degerlemeEkSayfalari } = require('../services/degerlemeRaporu');
 const { zipYaz } = require('../services/zip');
+const katki = require('../services/personelKatki');
+const { katkiBelgesi } = require('../services/katkiRaporu');
 const crypto = require('crypto');
 
 const router = Router();
@@ -570,6 +572,216 @@ router.post('/degerleme-raporu', upload.single('dosya'), async (req, res, next) 
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${ad}.zip"`);
     res.send(paket);
+  } catch (e) { next(e); }
+});
+
+/* ═══════════════════════ GELİR KATKISI ANALİZİ ═══════════════════════ */
+/**
+ * Analiz = dönem + girdiler (kartlarda olmayan bilgiler). Girdiler Excel'den (puantaj / bordro dökümü) aktarılır
+ * ya da soru-cevapla girilir; boş kalan ya da "bilinmiyor" denen bilgi raporda "bilgi bulunamadı" olarak yazılır.
+ */
+const ANALIZ_SORGU = `SELECT id, ad, sirket, to_char(baslangic,'YYYY-MM-DD') AS baslangic, to_char(bitis,'YYYY-MM-DD') AS bitis,
+                             girdiler, olusturma, guncelleme FROM pm_katki_analizleri`;
+const tumPersonel = async () => (await pool.query(`${PERSONEL_SORGU} ORDER BY p.departman NULLS LAST, p.ad_soyad`)).rows.map(sayilastir);
+const tumParametreler = async () => (await pool.query(
+  `SELECT to_char(baslangic,'YYYY-MM-DD') AS baslangic, anahtar, deger::float8 AS deger, kaynak FROM pm_parametreler`)).rows;
+async function analizGetir(id) {
+  const { rows: [a] } = await pool.query(`${ANALIZ_SORGU} WHERE id = $1`, [id]);
+  return a || null;
+}
+function soruOzeti(sorular) {
+  const ozet = { toplam: sorular.length, yanitli: 0, bilinmiyor: 0, bos: 0 };
+  for (const s of sorular) ozet[s.durum === 'var' ? 'yanitli' : s.durum]++;
+  return ozet;
+}
+const analizYaniti = (a, personeller) => {
+  const s = katki.sorular(a, personeller);
+  return { analiz: a, sorular: s, ozet: soruOzeti(s) };
+};
+function analizBasligiDogrula(g) {
+  const k = { ad: metin(g.ad), sirket: metin(g.sirket), baslangic: tarihCoz(g.baslangic), bitis: tarihCoz(g.bitis) };
+  if (!k.ad) return { hata: 'Analiz adı zorunlu' };
+  if (!gecerliTarih(k.baslangic) || !gecerliTarih(k.bitis)) return { hata: 'Dönem başlangıç ve bitiş tarihi zorunlu' };
+  if (k.bitis < k.baslangic) return { hata: 'Dönem bitişi başlangıçtan önce olamaz' };
+  if ((Date.parse(k.bitis) - Date.parse(k.baslangic)) / 86400000 > 3 * 366) return { hata: 'Dönem en çok 3 yıl olabilir' };
+  return { kayit: k };
+}
+
+router.get('/katki', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(`SELECT id, ad, sirket, to_char(baslangic,'YYYY-MM-DD') AS baslangic, to_char(bitis,'YYYY-MM-DD') AS bitis, guncelleme
+                                       FROM pm_katki_analizleri ORDER BY guncelleme DESC`);
+    res.json({ kayitlar: rows });
+  } catch (e) { next(e); }
+});
+
+router.post('/katki', async (req, res, next) => {
+  try {
+    const { kayit, hata: h } = analizBasligiDogrula(req.body || {});
+    if (h) return hata(res, 400, h);
+    const { rows: [r] } = await pool.query(
+      'INSERT INTO pm_katki_analizleri (ad, sirket, baslangic, bitis) VALUES ($1,$2,$3,$4) RETURNING id',
+      [kayit.ad, kayit.sirket, kayit.baslangic, kayit.bitis]);
+    res.status(201).json(analizYaniti(await analizGetir(r.id), await tumPersonel()));
+  } catch (e) { next(e); }
+});
+
+router.get('/katki/:id', async (req, res, next) => {
+  try {
+    const a = await analizGetir(req.params.id);
+    if (!a) return hata(res, 404, 'Analiz bulunamadı');
+    res.json(analizYaniti(a, await tumPersonel()));
+  } catch (e) { next(e); }
+});
+
+router.put('/katki/:id', async (req, res, next) => {
+  try {
+    const { kayit, hata: h } = analizBasligiDogrula(req.body || {});
+    if (h) return hata(res, 400, h);
+    const { rowCount } = await pool.query(
+      'UPDATE pm_katki_analizleri SET ad = $1, sirket = $2, baslangic = $3, bitis = $4, guncelleme = now() WHERE id = $5',
+      [kayit.ad, kayit.sirket, kayit.baslangic, kayit.bitis, req.params.id]);
+    if (!rowCount) return hata(res, 404, 'Analiz bulunamadı');
+    res.json(analizYaniti(await analizGetir(req.params.id), await tumPersonel()));
+  } catch (e) { next(e); }
+});
+
+router.delete('/katki/:id', async (req, res, next) => {
+  try {
+    const { rowCount } = await pool.query('DELETE FROM pm_katki_analizleri WHERE id = $1', [req.params.id]);
+    if (!rowCount) return hata(res, 404, 'Analiz bulunamadı');
+    res.json({ silindi: true });
+  } catch (e) { next(e); }
+});
+
+/** body: { yanitlar: [{ yol: [...], deger }] } — deger: sayı / seçenek / liste, 'bilinmiyor' ya da null (yanıtı sil) */
+router.put('/katki/:id/yanitlar', async (req, res, next) => {
+  try {
+    const a = await analizGetir(req.params.id);
+    if (!a) return hata(res, 404, 'Analiz bulunamadı');
+    const yanitlar = req.body?.yanitlar;
+    if (!Array.isArray(yanitlar) || !yanitlar.length || yanitlar.length > 5000) return hata(res, 400, 'Yanıt listesi geçersiz');
+    const personeller = await tumPersonel();
+    let girdiler = a.girdiler || {};
+    for (const y of yanitlar) {
+      const d = katki.yanitDogrula(a, personeller, y?.yol, y?.deger);
+      if (d.hata) return hata(res, 400, d.hata);
+      girdiler = katki.yanitYaz(girdiler, d.yol, d.deger);
+    }
+    await pool.query('UPDATE pm_katki_analizleri SET girdiler = $1, guncelleme = now() WHERE id = $2', [girdiler, a.id]);
+    res.json(analizYaniti(await analizGetir(a.id), personeller));
+  } catch (e) { next(e); }
+});
+
+/** Kişi verisi şablonu: dönemde çalışanlar satır satır, dönem sütunları boş */
+router.get('/katki/:id/puantaj-sablon', async (req, res, next) => {
+  try {
+    const a = await analizGetir(req.params.id);
+    if (!a) return hata(res, 404, 'Analiz bulunamadı');
+    const kapsam = (await tumPersonel()).filter(p => katki.calisiyorMu(p, a.baslangic, a.bitis));
+    const satirlar = [['Sicil No', 'Ad Soyad', 'Departman', ...katki.KISI_ALANLARI.map(x => x.sablon)],
+      ...kapsam.map(p => [p.sicil_no || '', p.ad_soyad, p.departman || ''])];
+    const ws = XLSX.utils.aoa_to_sheet(satirlar);
+    ws['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 26 }, ...katki.KISI_ALANLARI.map(() => ({ wch: 20 }))];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Kişi verisi');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="katki-kisi-verisi-${a.baslangic}-${a.bitis}.xlsx"`);
+    res.send(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+  } catch (e) { next(e); }
+});
+
+/** Puantaj / bordro dökümünü okur: kaydet=1 ise boş olmayan hücreleri analize yazar (boş hücre soru olarak kalır) */
+router.post('/katki/:id/puantaj', upload.single('dosya'), async (req, res, next) => {
+  try {
+    const a = await analizGetir(req.params.id);
+    if (!a) return hata(res, 404, 'Analiz bulunamadı');
+    if (!req.file) return hata(res, 400, 'Dosya seçilmedi (.xlsx, .xls veya .csv)');
+    let satirlar;
+    try {
+      const wb = XLSX.read(req.file.buffer, { type: 'buffer', raw: false, codepage: 65001 });
+      satirlar = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true });
+    } catch { return hata(res, 400, 'Dosya okunamadı'); }
+    const basSatir = satirlar.findIndex(r => r.some(c => metin(c)));
+    if (basSatir < 0) return hata(res, 400, 'Dosya boş');
+    const basliklar = satirlar[basSatir].map(sade);
+    const sicilSut = basliklar.findIndex(b => ESANLAMLILAR.sicil_no.includes(b));
+    if (sicilSut < 0) return hata(res, 400, 'Sicil No sütunu bulunamadı');
+    const alanSut = {};
+    for (const f of katki.KISI_ALANLARI) {
+      const es = [...f.esanlam, sade(f.sablon)];
+      const i = basliklar.findIndex((b, j) => j !== sicilSut && es.includes(b) && !Object.values(alanSut).includes(j));
+      if (i >= 0) alanSut[f.anahtar] = i;
+    }
+    if (!Object.keys(alanSut).length) return hata(res, 400, `Tanınan veri sütunu yok. Beklenen sütunlar: ${katki.KISI_ALANLARI.map(f => f.sablon).join(', ')}`);
+
+    const personeller = await tumPersonel();
+    const kapsam = new Map(personeller.filter(p => katki.calisiyorMu(p, a.baslangic, a.bitis)).map(p => [String(p.sicil_no), p]));
+    const eslesen = [], eslesmeyen = [], hatali = [];
+    satirlar.slice(basSatir + 1).forEach((r, i) => {
+      if (!r.some(c => metin(c)) || ozetSatiriMi(r)) return;
+      const satir = basSatir + i + 2;
+      const sicil = metin(r[sicilSut]);
+      const p = sicil && kapsam.get(sicil);
+      if (!p) { eslesmeyen.push({ satir, sicil_no: sicil }); return; }
+      const degerler = {}, h = [];
+      for (const [f, j] of Object.entries(alanSut)) {
+        const v = sayiCoz(r[j]);
+        if (v === null) continue;
+        if (Number.isNaN(v) || v < 0) h.push(`${katki.KISI_ALANLARI.find(x => x.anahtar === f).ad}: "${r[j]}" geçersiz`);
+        else degerler[f] = v;
+      }
+      if (h.length) hatali.push({ satir, sicil_no: sicil, ad_soyad: p.ad_soyad, hatalar: h });
+      else eslesen.push({ satir, anahtar: katki.kisiAnahtari(p), sicil_no: sicil, ad_soyad: p.ad_soyad, degerler });
+    });
+    const alanlar = Object.keys(alanSut).map(f => katki.KISI_ALANLARI.find(x => x.anahtar === f).ad);
+    const eksikHucre = eslesen.reduce((t, e) => t + Object.keys(alanSut).filter(f => !(f in e.degerler)).length, 0);
+    const ozet = { eslesen: eslesen.length, eslesmeyen, hatali, alanlar, eksik_hucre: eksikHucre, kapsam: kapsam.size };
+    if (req.body?.kaydet !== '1') return res.json({ ...ozet, ornek: eslesen.slice(0, 20), kaydedildi: false });
+    if (hatali.length) return hata(res, 400, 'Hatalı hücreler düzeltilmeden aktarım yapılmaz');
+
+    let g = structuredClone(a.girdiler || {});
+    g.kisi_alanlari ||= {};
+    g.kisiler ||= {};
+    for (const f of Object.keys(alanSut)) g.kisi_alanlari[f] = 'veri';
+    for (const e of eslesen) g.kisiler[e.anahtar] = { ...(g.kisiler[e.anahtar] || {}), ...e.degerler };
+    g._aktarimlar = [...(g._aktarimlar || []), { dosya_adi: dosyaAdi(req.file.originalname), tarih: new Date().toISOString().slice(0, 10), eslesen: eslesen.length, alanlar }].slice(-20);
+    await pool.query('UPDATE pm_katki_analizleri SET girdiler = $1, guncelleme = now() WHERE id = $2', [g, a.id]);
+    res.json({ ...ozet, kaydedildi: true, ...analizYaniti(await analizGetir(a.id), personeller) });
+  } catch (e) { next(e); }
+});
+
+async function katkiSonucu(a) {
+  const personeller = await tumPersonel();
+  return { sonuc: katki.katkiHesapla(a, personeller, await tumParametreler()), personeller };
+}
+
+router.post('/katki/:id/hesapla', async (req, res, next) => {
+  try {
+    const a = await analizGetir(req.params.id);
+    if (!a) return hata(res, 404, 'Analiz bulunamadı');
+    try { res.json((await katkiSonucu(a)).sonuc); } catch (e) { if (e.message && !e.code) return hata(res, 400, e.message); throw e; }
+  } catch (e) { next(e); }
+});
+
+/** body: { hazirlayan? } → Word raporu (.docx) */
+router.post('/katki/:id/rapor', async (req, res, next) => {
+  try {
+    const a = await analizGetir(req.params.id);
+    if (!a) return hata(res, 404, 'Analiz bulunamadı');
+    let r;
+    try { r = await katkiSonucu(a); } catch (e) { if (e.message && !e.code) return hata(res, 400, e.message); throw e; }
+    const son = r.personeller.map(p => p.aktarim_tarihi).filter(Boolean).sort((x, y) => y - x)[0];
+    const docx = katkiBelgesi({
+      sonuc: r.sonuc, analiz: a, hazirlayan: metin(req.body?.hazirlayan),
+      kaynak: {
+        kart_sayisi: r.personeller.length, aktarimlar: a.girdiler?._aktarimlar || [],
+        son_aktarim: son ? new Date(son).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', year: 'numeric' }) : null,
+      },
+    });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', `attachment; filename="personel-maliyet-katki-raporu-${a.baslangic}-${a.bitis}.docx"`);
+    res.send(docx);
   } catch (e) { next(e); }
 });
 

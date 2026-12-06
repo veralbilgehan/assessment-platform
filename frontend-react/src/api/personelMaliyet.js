@@ -60,6 +60,31 @@ export const pm = {
     f.append('kaydet', kaydet ? '1' : '0');
     return client.post(B + '/ik-aktar', f, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
   },
+  /* ── Gelir katkısı analizi ── */
+  katkiListe:     ()        => client.get(B + '/katki').then(r => r.data),
+  katkiGetir:     (id)      => client.get(`${B}/katki/${id}`).then(r => r.data),
+  katkiOlustur:   (d)       => client.post(B + '/katki', d).then(r => r.data),
+  katkiKaydet:    (id, d)   => client.put(`${B}/katki/${id}`, d).then(r => r.data),
+  katkiSil:       (id)      => client.delete(`${B}/katki/${id}`).then(r => r.data),
+  /** yanitlar: [{ yol: [...], deger }] — deger 'bilinmiyor' ya da null (yanıtı sil) olabilir */
+  katkiYanitla:   (id, yanitlar) => client.put(`${B}/katki/${id}/yanitlar`, { yanitlar }).then(r => r.data),
+  katkiHesapla:   (id)      => client.post(`${B}/katki/${id}/hesapla`).then(r => r.data),
+  /** Puantaj / bordro dökümü: kaydet=false → önizleme, true → analize yaz */
+  katkiPuantaj: (id, dosya, kaydet) => {
+    const f = new FormData();
+    f.append('dosya', dosya);
+    f.append('kaydet', kaydet ? '1' : '0');
+    return client.post(`${B}/katki/${id}/puantaj`, f, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
+  },
+  katkiSablonIndir: async (a) => {
+    const r = await blobIstek(() => client.get(`${B}/katki/${a.id}/puantaj-sablon`, { responseType: 'blob' }));
+    indir(r.data, `katki-kisi-verisi-${a.baslangic}-${a.bitis}.xlsx`);
+  },
+  katkiRaporIndir: async (a, hazirlayan) => {
+    const r = await blobIstek(() => client.post(`${B}/katki/${a.id}/rapor`, { hazirlayan }, { responseType: 'blob' }));
+    indir(r.data, `personel-maliyet-katki-raporu-${a.baslangic}-${a.bitis}.docx`);
+  },
+
   ikSablonIndir: async () => {
     const r = await client.get(B + '/ik-sablon', { responseType: 'blob' });
     const a = document.createElement('a');

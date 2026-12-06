@@ -5,6 +5,7 @@ import { hataMesaji } from '../../api/muhasebe.js';
 import { tl, sayi, tarihTR, bugun } from './bicim.js';
 import { Yukleniyor, HataKutusu, Bos, Panel, Alan, Tutar } from './ortak.jsx';
 import DegerlemeRaporu from './DegerlemeRaporu.jsx';
+import KatkiAnalizi from './KatkiAnalizi.jsx';
 
 const KADEME_SIRA = ['personel', 'uzman', 'yonetici', 'mudur_yardimcisi', 'mudur', 'direktor', 'genel_mudur_yardimcisi', 'genel_mudur'];
 const DONEMLER = [
@@ -30,12 +31,14 @@ export default function PersonelMaliyet() {
         <button role="tab" aria-pressed={gorunum === 'hesap'} onClick={() => setGorunum('hesap')}>Hesaplama</button>
         <button role="tab" aria-pressed={gorunum === 'personel'} onClick={() => setGorunum('personel')}>Personel kartları</button>
         <button role="tab" aria-pressed={gorunum === 'degerleme'} onClick={() => setGorunum('degerleme')}>Değerleme raporu</button>
+        <button role="tab" aria-pressed={gorunum === 'katki'} onClick={() => setGorunum('katki')}>Gelir katkısı analizi</button>
         <button role="tab" aria-pressed={gorunum === 'parametre'} onClick={() => setGorunum('parametre')}>Yasal parametreler</button>
       </div>
       {gorunum === 'parametre' ? <Parametreler /> : q.isLoading ? <Yukleniyor /> : q.error ? <HataKutusu hata={q.error} /> :
         gorunum === 'hesap' ? <Hesaplama veri={q.data} onPersonel={() => setGorunum('personel')} /> : gorunum === 'personel' ? <PersonelListesi veri={q.data} /> : null}
       {/* Form, sekme değişince kaybolmasın diye açık kalır */}
       {q.data && <div hidden={gorunum !== 'degerleme'}><DegerlemeRaporu veri={q.data} /></div>}
+      {gorunum === 'katki' && <KatkiAnalizi />}
     </>
   );
 }

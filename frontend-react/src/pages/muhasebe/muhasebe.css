@@ -155,3 +155,15 @@
 .muh .pm-plan { display: grid; grid-template-columns: 1.6fr .9fr 1.1fr .6fr 1fr 1fr 1fr 1fr auto; gap: .5rem; align-items: end; margin-bottom: .5rem; }
 @media (max-width: 1100px) { .muh .pm-plan { grid-template-columns: repeat(4, 1fr); } }
 @media (max-width: 560px) { .muh .pm-plan { grid-template-columns: 1fr 1fr; } }
+
+/* Gelir katkısı analizi */
+.muh .pm-ilerleme { height: 8px; border-radius: 99px; background: var(--surface2); overflow: hidden; margin-bottom: 6px; }
+.muh .pm-ilerleme > div { height: 100%; background: var(--accent); transition: width .2s ease-out; }
+.muh .pm-soru-ust { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.muh .pm-rozet { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--surface2); color: var(--muted); }
+.muh .pm-soru-metin { font-size: 17px; line-height: 1.4; margin: .6rem 0 .25rem; }
+.muh .pm-secenekler { display: grid; gap: .4rem; margin-top: .5rem; }
+.muh .pm-secenekler label { display: flex; gap: .5rem; align-items: center; padding: .55rem .75rem; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; font-size: 14px; }
+.muh .pm-secenekler label.secili { border-color: var(--accent); background: var(--surface2); }
+.muh .pm-gider { display: grid; grid-template-columns: 2fr 1.2fr 1.4fr 1.4fr auto; gap: .5rem; align-items: end; margin-bottom: .5rem; }
+@media (max-width: 760px) { .muh .pm-gider { grid-template-columns: 1fr 1fr; } }
