@@ -8,6 +8,10 @@ const XLSX = require('xlsx');
 const pool = require('../db/pool');
 const { requireRole } = require('../middleware/auth');
 const { hesapla } = require('../services/personelMaliyet');
+const { raporUret } = require('../services/personelMaliyetRaporu');
+const { degerlemeBelgesi, degerlemeEkSayfalari } = require('../services/degerlemeRaporu');
+const { zipYaz } = require('../services/zip');
+const crypto = require('crypto');
 
 const router = Router();
 // Ücret bilgisi içerir: yalnızca yöneticiler erişir
@@ -213,18 +217,20 @@ router.get('/ik-sablon', (req, res) => {
   res.send(buf);
 });
 
-/** Dosyayı okur ve doğrular; kaydet=1 ise sicil numarasına göre ekler/günceller */
-router.post('/ik-aktar', upload.single('dosya'), async (req, res, next) => {
-  if (!req.file) return hata(res, 400, 'Dosya seçilmedi (.xlsx, .xls veya .csv)');
+/**
+ * İK dosyasını (xlsx / xls / csv) okur ve satırları doğrular.
+ * @returns { gecerli, hatali, atlanan, taninmayan, sutun, veriSatiri } — okunamazsa { hata }
+ */
+function ikDosyasiCoz(buffer) {
   let satirlar;
   try {
-    const wb = XLSX.read(req.file.buffer, { type: 'buffer', cellDates: false, raw: false, codepage: 65001 });
+    const wb = XLSX.read(buffer, { type: 'buffer', cellDates: false, raw: false, codepage: 65001 });
     satirlar = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true });
   } catch {
-    return hata(res, 400, 'Dosya okunamadı');
+    return { hata: 'Dosya okunamadı' };
   }
   const basSatir = satirlar.findIndex(r => r.some(c => metin(c)));
-  if (basSatir < 0) return hata(res, 400, 'Dosya boş');
+  if (basSatir < 0) return { hata: 'Dosya boş' };
   const basliklar = satirlar[basSatir].map(sade);
   const sutun = {};
   const taninmayan = [];
@@ -236,13 +242,15 @@ router.post('/ik-aktar', upload.single('dosya'), async (req, res, next) => {
   });
   const eksikSutun = ['sicil_no', 'ad_soyad', 'ise_giris', 'brut_ucret'].filter(a => sutun[a] === undefined);
   if (eksikSutun.length) {
-    return hata(res, 400, `Zorunlu sütun bulunamadı: ${eksikSutun.map(a => SABLON_BASLIKLAR.find(b => b[0] === a)[1]).join(', ')}`);
+    return { hata: `Zorunlu sütun bulunamadı: ${eksikSutun.map(a => SABLON_BASLIKLAR.find(b => b[0] === a)[1]).join(', ')}` };
   }
 
   const gecerli = [], hatali = [], atlanan = [], gorulen = new Set();
+  let veriSatiri = 0;
   satirlar.slice(basSatir + 1).forEach((r, i) => {
     if (!r.some(c => metin(c))) return;
     if (ozetSatiriMi(r)) { atlanan.push({ satir: basSatir + i + 2, metin: metin(r.find(c => metin(c))) }); return; }
+    veriSatiri++;
     const ham = Object.fromEntries(Object.entries(sutun).map(([a, idx]) => [a, r[idx]]));
     const { kayit, hatalar } = dogrula(ham);
     if (!kayit.sicil_no) hatalar.push('Sicil no zorunlu (aktarımda eşleştirme anahtarı)');
@@ -252,6 +260,15 @@ router.post('/ik-aktar', upload.single('dosya'), async (req, res, next) => {
     if (hatalar.length) hatali.push({ satir, sicil_no: kayit.sicil_no, ad_soyad: kayit.ad_soyad, hatalar });
     else gecerli.push({ satir, ...kayit });
   });
+  return { gecerli, hatali, atlanan, taninmayan, sutun, veriSatiri };
+}
+
+/** Dosyayı okur ve doğrular; kaydet=1 ise sicil numarasına göre ekler/günceller */
+router.post('/ik-aktar', upload.single('dosya'), async (req, res, next) => {
+  if (!req.file) return hata(res, 400, 'Dosya seçilmedi (.xlsx, .xls veya .csv)');
+  const cozum = ikDosyasiCoz(req.file.buffer);
+  if (cozum.hata) return hata(res, 400, cozum.hata);
+  const { gecerli, hatali, atlanan, taninmayan, sutun } = cozum;
 
   const kaydet = req.body?.kaydet === '1';
   if (!kaydet) return res.json({ gecerli, hatali, atlanan, taninmayan_sutunlar: taninmayan, kaydedildi: false });
@@ -330,17 +347,31 @@ router.delete('/parametreler', async (req, res, next) => {
  *         donem: { tur, baslangic?, bitis? }, hesap_tarihi, ucret_artis_yuzde?, tavan_artis_yuzde?, grupla? }
  * Seçim alanları birlikte (VE) uygulanır; boş bırakılan alan filtre değildir.
  */
+async function seciliPersonel(s = {}) {
+  const kosul = [], deg = [];
+  const ekle = (sql, v) => { deg.push(v); kosul.push(sql.replace('$', `$${deg.length}`)); };
+  if (Array.isArray(s.personel_ids) && s.personel_ids.length) ekle('p.id = ANY($::int[])', s.personel_ids.map(Number));
+  if (Array.isArray(s.departmanlar) && s.departmanlar.length) ekle('p.departman = ANY($::text[])', s.departmanlar);
+  if (Array.isArray(s.yakalar) && s.yakalar.length) ekle('p.yaka = ANY($::text[])', s.yakalar);
+  if (Array.isArray(s.kademeler) && s.kademeler.length) ekle('p.kademe = ANY($::text[])', s.kademeler);
+  const { rows } = await pool.query(
+    `${PERSONEL_SORGU}${kosul.length ? ' WHERE ' + kosul.join(' AND ') : ''} ORDER BY p.departman NULLS LAST, p.ad_soyad`, deg);
+  return rows;
+}
+
+/** Raporun başlığında seçimin okunur özeti */
+function secimMetni(s = {}) {
+  const parca = [];
+  if (s.personel_ids?.length) parca.push(`${s.personel_ids.length} seçili kişi`);
+  if (s.departmanlar?.length) parca.push(`departman: ${s.departmanlar.join(', ')}`);
+  if (s.yakalar?.length) parca.push(`yaka: ${s.yakalar.map(y => YAKALAR[y] || y).join(', ')}`);
+  if (s.kademeler?.length) parca.push(`kademe: ${s.kademeler.map(k => KADEMELER[k] || k).join(', ')}`);
+  return parca.length ? parca.join('; ') : 'tüm personel';
+}
+
 router.post('/hesapla', async (req, res, next) => {
   try {
-    const s = req.body?.secim || {};
-    const kosul = [], deg = [];
-    const ekle = (sql, v) => { deg.push(v); kosul.push(sql.replace('$', `$${deg.length}`)); };
-    if (Array.isArray(s.personel_ids) && s.personel_ids.length) ekle('p.id = ANY($::int[])', s.personel_ids.map(Number));
-    if (Array.isArray(s.departmanlar) && s.departmanlar.length) ekle('p.departman = ANY($::text[])', s.departmanlar);
-    if (Array.isArray(s.yakalar) && s.yakalar.length) ekle('p.yaka = ANY($::text[])', s.yakalar);
-    if (Array.isArray(s.kademeler) && s.kademeler.length) ekle('p.kademe = ANY($::text[])', s.kademeler);
-    const { rows: personeller } = await pool.query(
-      `${PERSONEL_SORGU}${kosul.length ? ' WHERE ' + kosul.join(' AND ') : ''} ORDER BY p.departman NULLS LAST, p.ad_soyad`, deg);
+    const personeller = await seciliPersonel(req.body?.secim);
     if (!personeller.length) return hata(res, 400, 'Seçime uyan personel yok');
     const { rows: parametreler } = await pool.query(`SELECT to_char(baslangic,'YYYY-MM-DD') AS baslangic, anahtar, deger FROM pm_parametreler`);
     try {
@@ -348,6 +379,197 @@ router.post('/hesapla', async (req, res, next) => {
     } catch (e) {
       return hata(res, 400, e.message);
     }
+  } catch (e) { next(e); }
+});
+
+/* ═══════════════════════ EXCEL RAPORU ═══════════════════════ */
+const RAPOR_DONEMLERI = ['gunluk', 'aylik', 'yillik', 'yil5', 'yil10', 'yil20', 'yil25', 'tum'];
+const RAPOR_AYRINTI = ['aylik', 'yillik', 'tum'];
+
+/**
+ * body: { secim, hesap_tarihi, ucret_artis_yuzde?, tavan_artis_yuzde? }
+ * Kayıtlı personel kartları ve parametrelerle tüm standart dönemleri hesaplar, .xlsx döndürür.
+ */
+router.post('/rapor', async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const personeller = await seciliPersonel(body.secim);
+    if (!personeller.length) return hata(res, 400, 'Seçime uyan personel yok');
+    const { rows: parametreler } = await pool.query(
+      `SELECT to_char(baslangic,'YYYY-MM-DD') AS baslangic, anahtar, deger::float8 AS deger, kaynak FROM pm_parametreler`);
+    const istek = {
+      hesap_tarihi: body.hesap_tarihi,
+      ucret_artis_yuzde: Number(body.ucret_artis_yuzde) || 0,
+      tavan_artis_yuzde: Number(body.tavan_artis_yuzde) || 0,
+    };
+    let senaryolar;
+    try {
+      senaryolar = RAPOR_DONEMLERI.map(tur => ({ kod: tur, ...hesapla(personeller, parametreler, { ...istek, donem: { tur } }) }));
+    } catch (e) {
+      return hata(res, 400, e.message);
+    }
+    const buf = raporUret({
+      senaryolar, ayrinti: RAPOR_AYRINTI, parametreler, tanimlar: PARAMETRE_TANIMLARI,
+      kademeler: KADEMELER, yakalar: YAKALAR,
+      bilgi: { ...istek, kisi_sayisi: personeller.length, secim_metni: secimMetni(body.secim) },
+    });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="personel-maliyet-raporu-${istek.hesap_tarihi}.xlsx"`);
+    res.send(buf);
+  } catch (e) { next(e); }
+});
+
+/* ═══════════════════════ DEĞERLEME VE DENETİM RAPORU ═══════════════════════ */
+/** Rapor formunda değiştirilebilen alanlar (kaynak veri değişmez, yalnızca rapora uygulanır) */
+const DUZENLENEBILIR = [...SAYI_ALANLARI, 'cikis'];
+
+/**
+ * Kaynak kayıtlara formdaki düzeltmeleri uygular.
+ * istek: { duzenlemeler: { anahtar: { alan: değer } }, cikarilanlar: [anahtar], planli: [{ departman, yaka, kademe, kisi_sayisi, brut_ucret, yillik_ikramiye, aylik_yan_hak, ise_giris }] }
+ * @returns { kisiler, degisiklikler, cikarilanlar, planli, hatalar }
+ */
+function duzeltmeleriUygula(kaynak, istek) {
+  const hatalar = [];
+  const harita = new Map(kaynak.map(k => [k.anahtar, k]));
+  const cikar = new Set((Array.isArray(istek.cikarilanlar) ? istek.cikarilanlar : []).map(String));
+  const duz = istek.duzenlemeler && typeof istek.duzenlemeler === 'object' && !Array.isArray(istek.duzenlemeler) ? istek.duzenlemeler : {};
+  for (const a of [...cikar, ...Object.keys(duz)]) if (!harita.has(a)) hatalar.push(`Kaynakta bulunmayan kayıt: ${a}`);
+
+  const kisiler = [], degisiklikler = [], cikarilanlar = [];
+  for (const k of kaynak) {
+    if (cikar.has(k.anahtar)) { cikarilanlar.push(k); continue; }
+    const d = duz[k.anahtar] || {};
+    const birlesik = { ...k };
+    for (const [alan, deger] of Object.entries(d)) {
+      if (!DUZENLENEBILIR.includes(alan)) hatalar.push(`${k.ad_soyad}: "${alan}" alanı rapor formunda değiştirilemez`);
+      else birlesik[alan] = deger;
+    }
+    const { kayit, hatalar: h } = dogrula(birlesik);
+    if (h.length) { hatalar.push(`${k.ad_soyad}${k.sicil_no ? ` (${k.sicil_no})` : ''}: ${h.join(', ')}`); continue; }
+    const yeni = { ...k, ...Object.fromEntries(DUZENLENEBILIR.map(a => [a, kayit[a]])) };
+    for (const alan of DUZENLENEBILIR) {
+      const eski = alan === 'cikis' ? k.cikis || null : Number(k[alan]) || 0;
+      const son = alan === 'cikis' ? yeni.cikis || null : Number(yeni[alan]) || 0;
+      if (eski !== son) degisiklikler.push({ anahtar: k.anahtar, sicil_no: k.sicil_no, ad_soyad: k.ad_soyad, departman: k.departman, alan, kaynak: eski, yeni: son });
+    }
+    kisiler.push(yeni);
+  }
+
+  const planli = [];
+  (Array.isArray(istek.planli) ? istek.planli : []).forEach((p, i) => {
+    const no = i + 1;
+    const kisiSayisi = Number(p?.kisi_sayisi);
+    const ham = {
+      ad_soyad: `Planlı işe alım ${no}`, departman: p?.departman, yaka: p?.yaka, kademe: p?.kademe, ise_giris: p?.ise_giris,
+      brut_ucret: p?.brut_ucret, yillik_ikramiye: p?.yillik_ikramiye, diger_yan_hak: p?.aylik_yan_hak,
+    };
+    const { kayit, hatalar: h } = dogrula(ham);
+    if (!kayit.departman) h.push('Departman zorunlu');
+    if (!Number.isInteger(kisiSayisi) || kisiSayisi < 1 || kisiSayisi > 500) h.push('Kişi sayısı 1–500 arası tam sayı olmalı');
+    if (h.length) { hatalar.push(`Planlı işe alım ${no}: ${h.join(', ')}`); return; }
+    planli.push({
+      departman: kayit.departman, yaka: kayit.yaka, kademe: kayit.kademe, kisi_sayisi: kisiSayisi, ise_giris: kayit.ise_giris,
+      brut_ucret: kayit.brut_ucret, yillik_ikramiye: kayit.yillik_ikramiye, aylik_yan_hak: kayit.diger_yan_hak,
+    });
+    for (let j = 1; j <= kisiSayisi; j++) {
+      kisiler.push({
+        ...kayit, sicil_no: `PLAN-${no}-${String(j).padStart(3, '0')}`, ad_soyad: `Planlı işe alım ${no}.${j}`,
+        cikis: null, dogum_tarihi: null, varliklar: [],
+      });
+    }
+  });
+  if (kisiler.length > 5000) hatalar.push('Raporda en fazla 5000 kişi olabilir');
+  return { kisiler, degisiklikler, cikarilanlar, planli, hatalar };
+}
+
+/** multer dosya adını latin1 olarak çözer; UTF-8 adları düzelt */
+const dosyaAdi = (ad) => (/[ÃÄÅ]/.test(ad) ? Buffer.from(ad, 'latin1').toString('utf8') : ad);
+
+/**
+ * multipart: istek (JSON) + dosya (kaynak 'dosya' ise İK programı Excel/CSV)
+ * istek: { kaynak: 'kayitli' | 'dosya', sirket, hazirlayan?, hesap_tarihi, ucret_artis_yuzde?, tavan_artis_yuzde?,
+ *          duzenlemeler?, cikarilanlar?, planli? }
+ * Yanıt: .zip — Word raporu + Excel eki
+ */
+router.post('/degerleme-raporu', upload.single('dosya'), async (req, res, next) => {
+  try {
+    let istek;
+    try { istek = JSON.parse(req.body?.istek || '{}'); } catch { return hata(res, 400, 'Rapor isteği okunamadı'); }
+    const artis = (v) => (v === '' || v === null || v === undefined ? 0 : Number(v));
+    const bilgi = {
+      sirket: metin(istek.sirket), hazirlayan: metin(istek.hazirlayan), hesap_tarihi: istek.hesap_tarihi,
+      ucret_artis_yuzde: artis(istek.ucret_artis_yuzde), tavan_artis_yuzde: artis(istek.tavan_artis_yuzde),
+    };
+    if (!bilgi.sirket) return hata(res, 400, 'Şirket adı zorunlu');
+    if (!gecerliTarih(bilgi.hesap_tarihi)) return hata(res, 400, 'Değerleme tarihi geçersiz');
+    for (const [a, ad] of [['ucret_artis_yuzde', 'Ücret artışı'], ['tavan_artis_yuzde', 'Tavan artışı']]) {
+      if (!Number.isFinite(bilgi[a]) || bilgi[a] < -50 || bilgi[a] > 500) return hata(res, 400, `${ad} oranı geçersiz`);
+    }
+
+    let kaynak, kaynakBilgi;
+    if (istek.kaynak === 'dosya') {
+      if (!req.file) return hata(res, 400, 'İK dosyası seçilmedi (.xlsx, .xls veya .csv)');
+      const c = ikDosyasiCoz(req.file.buffer);
+      if (c.hata) return hata(res, 400, c.hata);
+      if (!c.gecerli.length) return hata(res, 400, 'Dosyada geçerli personel satırı yok');
+      kaynak = c.gecerli.map(({ satir, ...g }) => ({ ...g, varliklar: [], anahtar: `s${g.sicil_no}` }));
+      kaynakBilgi = {
+        tur: 'dosya', dosya_adi: dosyaAdi(req.file.originalname), boyut: req.file.size,
+        sha256: crypto.createHash('sha256').update(req.file.buffer).digest('hex'),
+        veri_satiri: c.veriSatiri, gecerli: c.gecerli.length, hatali: c.hatali, atlanan: c.atlanan,
+        taninmayan: c.taninmayan, sutunlar: Object.keys(c.sutun).map(x => SABLON_BASLIKLAR.find(b => b[0] === x)?.[1] || x),
+      };
+    } else {
+      const { rows } = await pool.query(`${PERSONEL_SORGU} ORDER BY p.departman NULLS LAST, p.ad_soyad`);
+      if (!rows.length) return hata(res, 400, 'Kayıtlı personel kartı yok');
+      kaynak = rows.map(r => ({ ...sayilastir(r), anahtar: `p${r.id}` }));
+      const son = rows.map(r => r.aktarim_tarihi).filter(Boolean).sort((a, b) => b - a)[0];
+      kaynakBilgi = {
+        tur: 'kayitli', kart_sayisi: rows.length, ik_sayisi: rows.filter(r => r.kaynak === 'ik').length,
+        elle_sayisi: rows.filter(r => r.kaynak !== 'ik').length,
+        son_aktarim: son ? new Date(son).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', year: 'numeric' }) : null,
+      };
+    }
+
+    const u = duzeltmeleriUygula(kaynak, istek);
+    if (u.hatalar.length) return hata(res, 400, u.hatalar.slice(0, 8).join(' · ') + (u.hatalar.length > 8 ? ` · (+${u.hatalar.length - 8} hata)` : ''));
+    if (!u.kisiler.length) return hata(res, 400, 'Raporda kişi kalmadı');
+    u.kisiler.sort((a, b) => (a.departman || '￿').localeCompare(b.departman || '￿', 'tr') || a.ad_soyad.localeCompare(b.ad_soyad, 'tr'));
+
+    const { rows: parametreler } = await pool.query(
+      `SELECT to_char(baslangic,'YYYY-MM-DD') AS baslangic, anahtar, deger::float8 AS deger, kaynak FROM pm_parametreler`);
+    const hesapIstek = { hesap_tarihi: bilgi.hesap_tarihi, ucret_artis_yuzde: bilgi.ucret_artis_yuzde, tavan_artis_yuzde: bilgi.tavan_artis_yuzde };
+    const senaryo = (liste) => Object.fromEntries(RAPOR_DONEMLERI.map(tur => [tur, { kod: tur, ...hesapla(liste, parametreler, { ...hesapIstek, donem: { tur } }) }]));
+    let S, K;
+    try {
+      S = senaryo(u.kisiler);
+      K = senaryo(kaynak);
+    } catch (e) {
+      return hata(res, 400, e.message);
+    }
+
+    const ad = `personel-maliyeti-degerleme-${bilgi.hesap_tarihi}`;
+    const ortak = {
+      bilgi, kaynak: kaynakBilgi, kisiler: u.kisiler, kaynakKisiler: kaynak, degisiklikler: u.degisiklikler,
+      cikarilanlar: u.cikarilanlar, planli: u.planli, S, K, parametreler, tanimlar: PARAMETRE_TANIMLARI,
+      kademeler: KADEMELER, yakalar: YAKALAR, excelAdi: `${ad}-ek.xlsx`,
+    };
+    const plSay = u.planli.reduce((t, p) => t + p.kisi_sayisi, 0);
+    const kaynakAd = kaynakBilgi.tur === 'dosya' ? `İK programı dosyası "${kaynakBilgi.dosya_adi}"` : 'uygulamadaki personel kartları';
+    const xlsx = raporUret({
+      senaryolar: RAPOR_DONEMLERI.map(kod => S[kod]), ayrinti: RAPOR_AYRINTI, parametreler, tanimlar: PARAMETRE_TANIMLARI,
+      kademeler: KADEMELER, yakalar: YAKALAR,
+      baslik: `${bilgi.sirket} — Personel Maliyeti Değerleme Raporu (Excel eki)`,
+      ekSayfalar: degerlemeEkSayfalari(ortak),
+      varsayimNotu: `• Dönemler değerleme tarihinden başlar. Gelecek yıllar düzeltilmiş verideki ücret ve yan haklarla, girilen yıllık artış oranlarıyla hesaplanır; formda girilen çıkış tarihleri${plSay ? ` ve ${plSay} planlı işe alım` : ''} dışında personel değişikliği varsayılmaz. Düzeltmeler 'Veri ve Düzeltmeler' sayfasındadır.`,
+      veriNotu: `Personel verisi: ${kaynakAd} — ${u.kisiler.length} kişi, rapor formundaki düzeltmeler uygulanmış haliyle.`,
+      bilgi: { ...hesapIstek, kisi_sayisi: u.kisiler.length, secim_metni: `${bilgi.sirket}; ${u.degisiklikler.length} düzeltme, ${u.cikarilanlar.length} kapsam dışı, ${plSay} planlı işe alım` },
+    });
+    const docx = degerlemeBelgesi(ortak);
+    const paket = zipYaz([{ ad: `${ad}-rapor.docx`, veri: docx }, { ad: `${ad}-ek.xlsx`, veri: xlsx }]);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${ad}.zip"`);
+    res.send(paket);
   } catch (e) { next(e); }
 });
 

@@ -141,3 +141,17 @@
 .muh .pm-isaret { color: var(--borc); cursor: help; }
 .muh .pm-basari { font-size: 13px; padding: .6rem .8rem; border-radius: 8px; background: #f0fdf4; color: var(--green); border: 1px solid #bbf7d0; }
 .muh .muh-kart table td { padding: .4rem .5rem; }
+.muh .pm-duz table { font-size: 12px; }
+.muh .pm-duz td, .muh .pm-duz th { padding: .3rem .35rem; white-space: nowrap; }
+.muh .pm-duz input[type="number"] { width: 92px; padding: 3px 6px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.muh .pm-duz input[type="date"] { width: 132px; padding: 3px 6px; font-size: 12px; }
+.muh .pm-duz .pm-kisi { min-width: 180px; white-space: normal; }
+.muh .pm-duz .pm-kisi .soluk { font-size: 11px; }
+.muh .pm-duz td.pm-degisti input { background: #fef9c3; border-color: #ca8a04; }
+.muh .pm-duz tr.pm-disarida td { opacity: .5; }
+.muh .pm-duz tr.pm-disarida .pm-kisi strong { text-decoration: line-through; }
+.muh .pm-duz td.kisa { display: flex; gap: 4px; }
+.muh .pm-toplu { padding: .6rem .75rem; border: 1px dashed var(--border); border-radius: 8px; margin: .5rem 0 .75rem; }
+.muh .pm-plan { display: grid; grid-template-columns: 1.6fr .9fr 1.1fr .6fr 1fr 1fr 1fr 1fr auto; gap: .5rem; align-items: end; margin-bottom: .5rem; }
+@media (max-width: 1100px) { .muh .pm-plan { grid-template-columns: repeat(4, 1fr); } }
+@media (max-width: 560px) { .muh .pm-plan { grid-template-columns: 1fr 1fr; } }

@@ -4,6 +4,7 @@ import { pm } from '../../api/personelMaliyet.js';
 import { hataMesaji } from '../../api/muhasebe.js';
 import { tl, sayi, tarihTR, bugun } from './bicim.js';
 import { Yukleniyor, HataKutusu, Bos, Panel, Alan, Tutar } from './ortak.jsx';
+import DegerlemeRaporu from './DegerlemeRaporu.jsx';
 
 const KADEME_SIRA = ['personel', 'uzman', 'yonetici', 'mudur_yardimcisi', 'mudur', 'direktor', 'genel_mudur_yardimcisi', 'genel_mudur'];
 const DONEMLER = [
@@ -28,10 +29,13 @@ export default function PersonelMaliyet() {
       <div className="muh-lejant" role="tablist" aria-label="Personel maliyeti görünümü" style={{ marginBottom: '.75rem' }}>
         <button role="tab" aria-pressed={gorunum === 'hesap'} onClick={() => setGorunum('hesap')}>Hesaplama</button>
         <button role="tab" aria-pressed={gorunum === 'personel'} onClick={() => setGorunum('personel')}>Personel kartları</button>
+        <button role="tab" aria-pressed={gorunum === 'degerleme'} onClick={() => setGorunum('degerleme')}>Değerleme raporu</button>
         <button role="tab" aria-pressed={gorunum === 'parametre'} onClick={() => setGorunum('parametre')}>Yasal parametreler</button>
       </div>
       {gorunum === 'parametre' ? <Parametreler /> : q.isLoading ? <Yukleniyor /> : q.error ? <HataKutusu hata={q.error} /> :
-        gorunum === 'hesap' ? <Hesaplama veri={q.data} onPersonel={() => setGorunum('personel')} /> : <PersonelListesi veri={q.data} />}
+        gorunum === 'hesap' ? <Hesaplama veri={q.data} onPersonel={() => setGorunum('personel')} /> : gorunum === 'personel' ? <PersonelListesi veri={q.data} /> : null}
+      {/* Form, sekme değişince kaybolmasın diye açık kalır */}
+      {q.data && <div hidden={gorunum !== 'degerleme'}><DegerlemeRaporu veri={q.data} /></div>}
     </>
   );
 }
@@ -59,6 +63,7 @@ function Hesaplama({ veri, onPersonel }) {
   const [tavanArtis, setTavanArtis] = useState('');
   const [grupla, setGrupla] = useState('kisi');
   const hesap = useMutation({ mutationFn: pm.hesapla });
+  const rapor = useMutation({ mutationFn: pm.raporIndir });
 
   const departmanlar = useMemo(() => [...new Set(kayitlar.map(k => k.departman).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr')), [kayitlar]);
   const kapsam = kayitlar.filter(k =>
@@ -75,11 +80,12 @@ function Hesaplama({ veri, onPersonel }) {
     return <Bos>Henüz personel kartı yok. <button className="muh-btn kucuk" onClick={onPersonel}>Personel ekle veya İK dosyası aktar</button></Bos>;
   }
 
-  const calistir = () => hesap.mutate({
-    secim, donem, hesap_tarihi: hesapTarihi, grupla,
+  const artislar = {
     ucret_artis_yuzde: ucretArtis === '' ? 0 : Number(ucretArtis),
     tavan_artis_yuzde: tavanArtis === '' ? 0 : Number(tavanArtis),
-  });
+  };
+  const calistir = () => hesap.mutate({ secim, donem, hesap_tarihi: hesapTarihi, grupla, ...artislar });
+  const raporAl = () => rapor.mutate({ secim, hesap_tarihi: hesapTarihi, ...artislar });
 
   return (
     <>
@@ -128,12 +134,18 @@ function Hesaplama({ veri, onPersonel }) {
             <select value={grupla} onChange={e => setGrupla(e.target.value)}>{GRUPLAR.map(([d, ad]) => <option key={d} value={d}>{ad}</option>)}</select>
           </Alan>
           <span className="bosluk" />
+          <button className="muh-btn" onClick={raporAl} disabled={rapor.isPending || !kapsam.length}
+            title="Seçili personel için günlük, aylık, yıllık, 5/10/20/25 yıl ve tüm çalışma süresi; hesap tarihi ve artış oranlarıyla">
+            {rapor.isPending ? 'Rapor hazırlanıyor…' : 'Excel raporu indir'}
+          </button>
           <button className="muh-btn birincil" onClick={calistir} disabled={hesap.isPending || !kapsam.length}>{hesap.isPending ? 'Hesaplanıyor…' : 'Maliyeti hesapla'}</button>
         </div>
         {uzun && <p className="muh-not">Artış oranı boş bırakılırsa gelecek yıllar bugünkü ücret ve tavanlarla hesaplanır. Ücret artışı hesap tarihinden sonraki her takvim yılı başında uygulanır.</p>}
+        <p className="muh-not">Excel raporu, seçili personelin kayıtlı kartları ve yasal parametrelerle tüm dönemleri (günlük – tüm çalışma süresi) hesap tarihinden itibaren tek dosyada verir: özet, departman / yaka / kademe kırılımları, kişi bazında ayrıntı, uyarılar ve kaynaklı parametreler.</p>
       </div></div>
 
       {hesap.error && <div className="muh-uyari" role="alert" style={{ marginTop: '1rem' }}>{hataMesaji(hesap.error)}</div>}
+      {rapor.error && <div className="muh-uyari" role="alert" style={{ marginTop: '1rem' }}>Rapor hazırlanamadı: {hataMesaji(rapor.error)}</div>}
       {hesap.data && <Sonuc s={hesap.data} grupla={grupla} kademeler={kademeler} yakalar={yakalar} />}
     </>
   );
