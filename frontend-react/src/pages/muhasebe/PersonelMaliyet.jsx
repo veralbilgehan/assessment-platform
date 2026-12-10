@@ -6,6 +6,7 @@ import { tl, sayi, tarihTR, bugun } from './bicim.js';
 import { Yukleniyor, HataKutusu, Bos, Panel, Alan, Tutar } from './ortak.jsx';
 import DegerlemeRaporu from './DegerlemeRaporu.jsx';
 import KatkiAnalizi from './KatkiAnalizi.jsx';
+import HumaniusAktarim from './HumaniusAktarim.jsx';
 
 const KADEME_SIRA = ['personel', 'uzman', 'yonetici', 'mudur_yardimcisi', 'mudur', 'direktor', 'genel_mudur_yardimcisi', 'genel_mudur'];
 const DONEMLER = [
@@ -29,6 +30,7 @@ export default function PersonelMaliyet() {
     <>
       <div className="muh-lejant" role="tablist" aria-label="Personel maliyeti görünümü" style={{ marginBottom: '.75rem' }}>
         <button role="tab" aria-pressed={gorunum === 'hesap'} onClick={() => setGorunum('hesap')}>Hesaplama</button>
+        <button role="tab" aria-pressed={gorunum === 'humanius'} onClick={() => setGorunum('humanius')}>Humanius aktarımı</button>
         <button role="tab" aria-pressed={gorunum === 'personel'} onClick={() => setGorunum('personel')}>Personel kartları</button>
         <button role="tab" aria-pressed={gorunum === 'degerleme'} onClick={() => setGorunum('degerleme')}>Değerleme raporu</button>
         <button role="tab" aria-pressed={gorunum === 'katki'} onClick={() => setGorunum('katki')}>Gelir katkısı analizi</button>
@@ -39,6 +41,7 @@ export default function PersonelMaliyet() {
       {/* Form, sekme değişince kaybolmasın diye açık kalır */}
       {q.data && <div hidden={gorunum !== 'degerleme'}><DegerlemeRaporu veri={q.data} /></div>}
       {gorunum === 'katki' && <KatkiAnalizi />}
+      {gorunum === 'humanius' && <HumaniusAktarim onPersonel={() => setGorunum('personel')} />}
     </>
   );
 }

@@ -167,3 +167,14 @@
 .muh .pm-secenekler label.secili { border-color: var(--accent); background: var(--surface2); }
 .muh .pm-gider { display: grid; grid-template-columns: 2fr 1.2fr 1.4fr 1.4fr auto; gap: .5rem; align-items: end; margin-bottom: .5rem; }
 @media (max-width: 760px) { .muh .pm-gider { grid-template-columns: 1fr 1fr; } }
+
+/* Humanius aktarımı */
+.muh .pm-ozet-serit { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .5rem; margin-top: .75rem; }
+.muh .pm-ozet-serit > div { border: 1px solid var(--border); border-radius: 8px; padding: .55rem .7rem; display: grid; gap: 2px; }
+.muh .pm-ozet-serit .etiket { font-size: 11px; color: var(--muted); }
+.muh .pm-ozet-serit .deger { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.muh table.pm-elle th { white-space: nowrap; position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.muh table.pm-elle td { padding: .25rem .35rem; }
+.muh table.pm-elle input { width: 96px; text-align: right; font: inherit; font-size: 12px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; }
+.muh table.pm-elle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.muh table.pm-kaynaklar td { vertical-align: middle; }

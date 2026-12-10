@@ -13,6 +13,7 @@ const { degerlemeBelgesi, degerlemeEkSayfalari } = require('../services/degerlem
 const { zipYaz } = require('../services/zip');
 const katki = require('../services/personelKatki');
 const { katkiBelgesi } = require('../services/katkiRaporu');
+const { humaniusBelgesi } = require('../services/humaniusRaporu');
 const crypto = require('crypto');
 
 const router = Router();
@@ -781,6 +782,238 @@ router.post('/katki/:id/rapor', async (req, res, next) => {
     });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
     res.setHeader('Content-Disposition', `attachment; filename="personel-maliyet-katki-raporu-${a.baslangic}-${a.bitis}.docx"`);
+    res.send(docx);
+  } catch (e) { next(e); }
+});
+
+/* ═══════════════════════ HUMANIUS AKTARIMI ═══════════════════════ */
+/**
+ * Humanius dökümleri (personel listesi, bordro, izin, puantaj, masraf, zimmet) Excel'den aktarılır.
+ * Akış: dosya → önizle (sütun eşleştirmesi önerilir, kullanıcı düzeltir) → kaydet (eşleştirme saklanır).
+ * Kurallar ve alanlar: src/services/humaniusAktarim.js
+ */
+const H = require('../services/humaniusAktarim');
+const turGecerli = (t) => Object.prototype.hasOwnProperty.call(H.TURLER, t);
+
+function dokumOku(buf, sayfaAdi) {
+  let wb;
+  try { wb = XLSX.read(buf, { type: 'buffer', raw: false, codepage: 65001 }); } catch { return { hata: 'Dosya okunamadı (.xlsx, .xls ya da .csv olmalı)' }; }
+  const adlar = sayfaAdi && wb.SheetNames.includes(sayfaAdi) ? [sayfaAdi] : wb.SheetNames;
+  for (const ad of adlar) {
+    const satirlar = XLSX.utils.sheet_to_json(wb.Sheets[ad], { header: 1, defval: '', raw: true });
+    const basSatir = H.baslikSatiri(satirlar);
+    if (basSatir >= 0) return { satirlar, basSatir, sayfa: ad, sayfalar: wb.SheetNames };
+  }
+  return { hata: 'Dosyada başlık satırı bulunamadı' };
+}
+
+async function kayitliEslesme(tur) {
+  const { rows: [r] } = await pool.query('SELECT eslesme FROM pm_aktarim_eslesmeleri WHERE tur = $1', [tur]);
+  return r?.eslesme || {};
+}
+
+/** Kart satırlarındaki yaka / kademe değerini çözer; okunamayanı hatalıya taşır */
+function kartlariDuzelt(sonuc) {
+  const kalan = [];
+  for (const k of sonuc.kartlar) {
+    if (k.yaka !== undefined) {
+      const y = yakaCoz(k.yaka);
+      if (y === 'hata') { sonuc.hatali.push({ satir: k.satir, sicil_no: k.sicil_no, ad_soyad: k.ad_soyad, hatalar: [`yaka "${k.yaka}" tanınmadı (Mavi / Beyaz)`] }); continue; }
+      k.yaka = y;
+    }
+    if (k.kademe !== undefined) k.kademe = kademeCoz(k.kademe);
+    kalan.push(k);
+  }
+  sonuc.kartlar = kalan;
+}
+
+/** İstekten dökümü okur, eşleştirmeyi kurar ve çözer (önizleme ile kaydetme aynı yolu izler) */
+async function humaniusCoz(req) {
+  const tur = req.params.tur;
+  if (!turGecerli(tur)) return { kod: 404, hata: 'Döküm türü tanınmadı' };
+  const T = H.TURLER[tur];
+  if (!req.file) return { kod: 400, hata: 'Dosya seçilmedi (.xlsx, .xls veya .csv)' };
+  let analiz = null;
+  if (T.donemli || req.body?.analiz_id) {
+    if (!req.body?.analiz_id) return { kod: 400, hata: 'Önce dönemi seçin' };
+    analiz = await analizGetir(req.body.analiz_id);
+    if (!analiz) return { kod: 404, hata: 'Dönem (analiz) bulunamadı' };
+  }
+  const d = dokumOku(req.file.buffer, metin(req.body?.sayfa));
+  if (d.hata) return { kod: 400, hata: d.hata };
+  let secim = {};
+  if (req.body?.eslesme) {
+    try { secim = JSON.parse(req.body.eslesme); } catch { return { kod: 400, hata: 'Eşleştirme okunamadı' }; }
+  }
+  const basliklar = d.satirlar[d.basSatir];
+  const oneri = H.eslesmeOner(tur, basliklar, await kayitliEslesme(tur));
+  const gecerliAlan = new Set(T.alanlar.map(a => a.anahtar));
+  for (const [i, alan] of Object.entries(secim)) {
+    const s = oneri[+i];
+    if (!s || (alan !== '_yok' && alan !== null && !gecerliAlan.has(alan))) continue;
+    if (s.kaynak === 'yoksay' && alan && alan !== '_yok') continue;   // kişisel veri sütunu aktarılamaz
+    for (const x of oneri) if (x !== s && alan && x.alan === alan) { x.alan = null; x.kaynak = null; }
+    s.alan = alan === '_yok' ? null : alan;
+    s.kaynak = 'secim';
+    s.yok = alan === '_yok';
+  }
+  const eslesme = Object.fromEntries(oneri.filter(s => s.alan).map(s => [s.i, s.alan]));
+  const personeller = await tumPersonel();
+  const sonuc = H.coz(tur, d.satirlar, d.basSatir, eslesme, { personeller, analiz, XLSX, kisiAnahtari: katki.kisiAnahtari });
+  if (!sonuc.hata && T.hedef === 'kart') kartlariDuzelt(sonuc);
+  // Önizlemede sütunun ilk dolu değeri gösterilir; kişisel veri sütunlarında gösterilmez
+  const veri = d.satirlar.slice(d.basSatir + 1);
+  const sutunlar = oneri.map(s => ({
+    ...s, ornek: s.kaynak === 'yoksay' ? null : metin(veri.map(r => r[s.i]).find(v => metin(v))),
+  }));
+  return { tur, T, analiz, d, sutunlar, eslesme, sonuc, personeller };
+}
+
+router.get('/humanius/tanimlar', async (req, res, next) => {
+  try {
+    const { rows } = await pool.query('SELECT tur, eslesme, guncelleme FROM pm_aktarim_eslesmeleri');
+    res.json({ turler: H.tanimlar(), kayitli: Object.fromEntries(rows.map(r => [r.tur, { sutun: Object.keys(r.eslesme).length, guncelleme: r.guncelleme }])) });
+  } catch (e) { next(e); }
+});
+
+/** Aktarım günlüğü: dönem verisi için ilgili analizin, kart ve zimmet için genel */
+router.get('/humanius/gunluk', async (req, res, next) => {
+  try {
+    const id = Number(req.query.analiz_id) || null;
+    const { rows } = await pool.query(
+      `SELECT id, tur, dosya_adi, analiz_id, ozet, tarih FROM pm_aktarim_gunlugu
+        WHERE ($1::int IS NULL AND analiz_id IS NULL) OR analiz_id = $1 OR ($1::int IS NOT NULL AND analiz_id IS NULL)
+        ORDER BY tarih DESC LIMIT 60`, [id]);
+    res.json({ kayitlar: rows });
+  } catch (e) { next(e); }
+});
+
+/** Boş şablon: dökümü elle hazırlamak isteyenler için başlık satırı */
+router.get('/humanius/:tur/sablon', (req, res) => {
+  if (!turGecerli(req.params.tur)) return hata(res, 404, 'Döküm türü tanınmadı');
+  const ws = XLSX.utils.aoa_to_sheet([H.sablonBasliklari(req.params.tur)]);
+  ws['!cols'] = H.sablonBasliklari(req.params.tur).map(b => ({ wch: Math.max(12, b.length + 2) }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, H.TURLER[req.params.tur].ad.replace(/[:\\/?*[\]]/g, '-').slice(0, 31));
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="humanius-${req.params.tur}-sablon.xlsx"`);
+  res.send(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+});
+
+/** multipart: dosya, analiz_id?, sayfa?, eslesme? (JSON { sütunİndeksi: alan | "_yok" }) → önizleme */
+router.post('/humanius/:tur/onizle', upload.single('dosya'), async (req, res, next) => {
+  try {
+    const r = await humaniusCoz(req);
+    if (r.hata) return hata(res, r.kod, r.hata);
+    const { sonuc } = r;
+    res.json({
+      tur: r.tur, sayfa: r.d.sayfa, sayfalar: r.d.sayfalar, baslik_satiri: r.d.basSatir + 1, sutunlar: r.sutunlar,
+      alanlar: r.T.alanlar.map(a => ({ anahtar: a.anahtar, ad: a.ad, kontrol: !!a.kontrol })),
+      sonuc: sonuc.hata ? { hata: sonuc.hata } : {
+        ozet: sonuc.ozet, hatali: sonuc.hatali, eslesmeyen: sonuc.eslesmeyen, atlanan: sonuc.atlanan, uyarilar: sonuc.uyarilar,
+        ornek: sonuc.ornek, kartlar: sonuc.kartlar.slice(0, 30), varliklar: sonuc.varliklar.slice(0, 30), kontrol: sonuc.kontrol,
+      },
+    });
+  } catch (e) { next(e); }
+});
+
+router.post('/humanius/:tur/kaydet', upload.single('dosya'), async (req, res, next) => {
+  let c;
+  try {
+    const r = await humaniusCoz(req);
+    if (r.hata) return hata(res, r.kod, r.hata);
+    const { tur, T, analiz, sonuc, sutunlar } = r;
+    if (sonuc.hata) return hata(res, 400, sonuc.hata);
+    if (sonuc.hatali.length) return hata(res, 400, `${sonuc.hatali.length} satır hatalı; düzeltilmeden aktarım yapılmaz`);
+    const dosya = dosyaAdi(req.file.originalname);
+    const sonucOzet = { ...sonuc.ozet, eslesmeyen: sonuc.eslesmeyen.length, atlanan: sonuc.atlanan.length, uyari: sonuc.uyarilar.length };
+
+    c = await pool.connect();
+    await c.query('BEGIN');
+    if (T.hedef === 'kart') {
+      const yazilabilir = ['sicil_no', 'ad_soyad', 'departman', 'pozisyon', 'yaka', 'kademe', 'ise_giris', 'cikis', 'dogum_tarihi', 'brut_ucret', 'kullanilmamis_izin_gun'];
+      const yazilan = yazilabilir.filter(a => a === 'sicil_no' || a === 'ad_soyad' || Object.values(r.eslesme).includes(a));
+      let eklenen = 0, guncellenen = 0;
+      for (const k of sonuc.kartlar) {
+        const deger = (a) => (['brut_ucret', 'kullanilmamis_izin_gun'].includes(a) ? (k[a] ?? 0) : k[a] ?? null);
+        // Yeni kartta ücret bilinmiyorsa 0 yazılır: ücret bordrodan gelir, gelmezse kişi hesaba katılmaz ("bilgi bulunamadı")
+        const ekAlan = yazilan.includes('brut_ucret') ? [] : ['brut_ucret'];
+        const { rows: [x] } = await c.query(
+          `INSERT INTO pm_personel (${[...yazilan, ...ekAlan].join(',')}, kaynak, aktarim_tarihi)
+           VALUES (${[...yazilan, ...ekAlan].map((_, i) => `${i + 1}`).join(',')}, 'ik', now())
+           ON CONFLICT (sicil_no) DO UPDATE SET ${yazilan.filter(a => a !== 'sicil_no').map(a => `${a} = EXCLUDED.${a}`).join(', ')},
+             kaynak = 'ik', aktarim_tarihi = now(), guncelleme = now()
+           RETURNING (xmax = 0) AS yeni`,
+          [...yazilan.map(deger), ...ekAlan.map(() => 0)]);
+        if (x.yeni) eklenen++; else guncellenen++;
+      }
+      sonucOzet.eklenen = eklenen; sonucOzet.guncellenen = guncellenen;
+    } else if (T.hedef === 'varlik') {
+      // Dosyada geçerli zimmeti olan kişinin zimmet listesi dosyadakiyle değiştirilir
+      const kisiler = [...new Set(sonuc.varliklar.map(v => v.personel_id))];
+      if (kisiler.length) await c.query('DELETE FROM pm_varliklar WHERE personel_id = ANY($1)', [kisiler]);
+      for (const v of sonuc.varliklar) {
+        await c.query('INSERT INTO pm_varliklar (personel_id, ad, bedel, faydali_omur_yil, alim_tarihi) VALUES ($1,$2,$3,$4,$5)',
+          [v.personel_id, v.ad, v.bedel, v.faydali_omur_yil, v.alim_tarihi]);
+      }
+    } else {
+      const bilgi = { dosya_adi: dosya, tarih: new Date().toISOString().slice(0, 10), kisi: Object.keys(sonuc.kisiler).length, alanlar: sonuc.ozet.alanlar };
+      let g = H.donemVerisiYaz(analiz.girdiler, tur, sonuc.kisiler, bilgi);
+      g._aktarimlar = [...(g._aktarimlar || []), { dosya_adi: `${T.ad}: ${dosya}`, tarih: bilgi.tarih, eslesen: bilgi.kisi,
+        alanlar: sonuc.ozet.alanlar.map(f => katki.KISI_ALANLARI.find(x => x.anahtar === f)?.ad || f) }].slice(-20);
+      await c.query('UPDATE pm_katki_analizleri SET girdiler = $1, guncelleme = now() WHERE id = $2', [g, analiz.id]);
+    }
+    // İzin raporundaki kalan izin karta yazılır (kişinin son satırı)
+    const kalan = new Map(sonuc.kartGuncelle.map(k => [k.personel_id, k]));
+    for (const k of kalan.values()) {
+      await c.query(`UPDATE pm_personel SET kullanilmamis_izin_gun = $1, guncelleme = now() WHERE id = $2`, [k.deger, k.personel_id]);
+    }
+    // Eşleştirme bir sonraki aktarım için saklanır
+    const kayit = { ...(await kayitliEslesme(tur)) };
+    for (const s of sutunlar) {
+      if (!s.anahtar) continue;
+      if (s.alan) kayit[s.anahtar] = s.alan;
+      else if (s.yok) kayit[s.anahtar] = '_yok';
+    }
+    await c.query(`INSERT INTO pm_aktarim_eslesmeleri (tur, eslesme, guncelleme) VALUES ($1,$2,now())
+                   ON CONFLICT (tur) DO UPDATE SET eslesme = EXCLUDED.eslesme, guncelleme = now()`, [tur, kayit]);
+    await c.query('INSERT INTO pm_aktarim_gunlugu (tur, dosya_adi, analiz_id, ozet, kullanici_id) VALUES ($1,$2,$3,$4,$5)',
+      [tur, dosya, T.donemli ? analiz.id : null, sonucOzet, req.user?.id || null]);
+    await c.query('COMMIT');
+    res.json({ kaydedildi: true, ozet: sonucOzet, uyarilar: sonuc.uyarilar, atlanan: sonuc.atlanan, eslesmeyen: sonuc.eslesmeyen });
+  } catch (e) {
+    if (c) await c.query('ROLLBACK').catch(() => {});
+    next(e);
+  } finally { c?.release(); }
+});
+
+/** Dönemden bir döküm türünün aktarımını geri alır (o türün verdiği değerler silinir, diğer dökümler kalır) */
+router.delete('/humanius/:tur/donem/:id', async (req, res, next) => {
+  try {
+    if (!turGecerli(req.params.tur) || !H.TURLER[req.params.tur].donemli) return hata(res, 404, 'Döküm türü tanınmadı');
+    const a = await analizGetir(req.params.id);
+    if (!a) return hata(res, 404, 'Dönem (analiz) bulunamadı');
+    if (!a.girdiler?._humanius?.[req.params.tur]) return hata(res, 404, 'Bu dönemde bu türden aktarım yok');
+    const g = H.donemVerisiYaz(a.girdiler, req.params.tur, {}, {});
+    delete g._humanius[req.params.tur];
+    await pool.query('UPDATE pm_katki_analizleri SET girdiler = $1, guncelleme = now() WHERE id = $2', [g, a.id]);
+    res.json(analizYaniti(await analizGetir(a.id), await tumPersonel()));
+  } catch (e) { next(e); }
+});
+
+/** body: { tur: 'kisa' | 'ayrintili', hazirlayan? } → Word raporu */
+router.post('/humanius/rapor/:id', async (req, res, next) => {
+  try {
+    const a = await analizGetir(req.params.id);
+    if (!a) return hata(res, 404, 'Dönem (analiz) bulunamadı');
+    const tur = req.body?.tur === 'kisa' ? 'kisa' : 'ayrintili';
+    let r;
+    try { r = await katkiSonucu(a); } catch (e) { if (e.message && !e.code) return hata(res, 400, e.message); throw e; }
+    const { rows: gunluk } = await pool.query(
+      'SELECT tur, dosya_adi, analiz_id, ozet, tarih FROM pm_aktarim_gunlugu WHERE analiz_id IS NULL OR analiz_id = $1 ORDER BY tarih DESC', [a.id]);
+    const docx = humaniusBelgesi({ tur, sonuc: r.sonuc, analiz: a, gunluk, kart_sayisi: r.personeller.length, hazirlayan: metin(req.body?.hazirlayan) });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', `attachment; filename="personel-maliyeti-${tur === 'kisa' ? 'ozet' : 'ayrintili'}-${a.baslangic}-${a.bitis}.docx"`);
     res.send(docx);
   } catch (e) { next(e); }
 });

@@ -276,7 +276,11 @@ function hesapla(personeller, parametreler, istek) {
   }
 
   const ayar = { hesapTarihi, ucretArtis: (Number(istek.ucret_artis_yuzde) || 0) / 100, al };
-  const kisiler = personeller.map(p => kisiHesapla(p, donem, ayar, uyarilar));
+  // Ücreti kartta olmayan kişi (ör. Humanius personel listesinden gelip bordrosu girilmemiş) hesaba katılmaz: 0 ücretle
+  // hesaplamak maliyeti eksik gösterirdi. Ücret bilgisi bulunamadı diye uyarı verilir.
+  const ucretsiz = personeller.filter(p => !(Number(p.brut_ucret) > 0));
+  if (ucretsiz.length) uyarilar.push(`${ucretsiz.length} kişinin kartında ücret yok (bilgi bulunamadı); hesaba katılmadı: ${ucretsiz.slice(0, 6).map(p => p.ad_soyad).join(', ')}${ucretsiz.length > 6 ? ' ve diğerleri' : ''}`);
+  const kisiler = personeller.filter(p => Number(p.brut_ucret) > 0).map(p => kisiHesapla(p, donem, ayar, uyarilar));
 
   const genel = bosBilesen();
   const cikis = { kidem_tazminati: 0, ihbar_tazminati: 0, izin_ucreti: 0, toplam: 0 };

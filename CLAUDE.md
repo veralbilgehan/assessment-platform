@@ -35,6 +35,7 @@ node src/db/migrate6.js   # migration 006 (CV builder)
 node src/db/migrate7.js   # migration 007 — kullanıcı yönetimi, davetler, e-posta şablonları
 node src/db/migrate11.js  # migration 011–013 — personel maliyeti (pm_personel, pm_varliklar, pm_parametreler + 2016–2026 yasal değerleri; kademe serbest metin)
 node src/db/migrate14.js  # migration 014 — gelir katkısı analizi (pm_katki_analizleri: dönem + Excel/soru-cevap girdileri)
+node src/db/migrate15.js  # migration 015 — Humanius aktarımı (pm_aktarim_eslesmeleri, pm_aktarim_gunlugu, pm_personel.pozisyon)
 ```
 
 ### Docker (production)
@@ -98,7 +99,7 @@ A keepalive `setInterval` writes `: ping\n\n` every 20 s to prevent proxy/Cloud 
 | `/api/ayarlar` | ayarlar.js — SMTP settings (admin) |
 | `/api/kullanicilar` | kullanicilar.js — user list/create/update, sign-up approval, invitations (admin) |
 | `/api/email-sablonlari` | emailSablonlari.js — editable email templates + preview (admin) |
-| `/api/personel-maliyet` | personelMaliyet.js — personnel cards (manual or HR-file import), dated legal parameters, cost calculation (admin); rules in `src/services/personelMaliyet.js`. `/katki/*`: income-contribution analysis — period data (puantaj, prim, ciro, genel gider) imported from Excel or asked question by question (`src/services/personelKatki.js`), Word report `src/services/katkiRaporu.js`; unanswered/"bilinmiyor" data is never estimated, the report says "bilgi bulunamadı" |
+| `/api/personel-maliyet` | personelMaliyet.js — personnel cards (manual or HR-file import), dated legal parameters, cost calculation (admin); rules in `src/services/personelMaliyet.js`. `/katki/*`: income-contribution analysis — period data (puantaj, prim, ciro, genel gider) imported from Excel or asked question by question (`src/services/personelKatki.js`), Word report `src/services/katkiRaporu.js`; unanswered/"bilinmiyor" data is never estimated, the report says "bilgi bulunamadı". `/humanius/*`: Humanius İK exports (personel, bordro, izin, puantaj, masraf, zimmet) imported via preview → column mapping (saved per type) → save (`src/services/humaniusAktarim.js`); actual bordro amounts override card-based figures in `katkiHesapla`; short/detailed Word report `src/services/humaniusRaporu.js`. Personal data columns (TC, phone, address…) are never imported |
 
 `/api/auth` also exposes the public flows `sifremi-unuttum`, `sifre-sifirla`, `kayit-ol` (account starts inactive until an admin approves it), `davet/:token` and `davet-kabul`. One-time link tokens are stored only as SHA-256 hashes (`kullanici_tokenlari`, `davetler`).
 

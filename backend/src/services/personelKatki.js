@@ -55,7 +55,23 @@ const KISI_ALANLARI = [
     soru: 'dönemde kişisel olarak yaptığı satış / ciro (KDV hariç) kaç TL? Doğrudan satışı yoksa 0 girin.',
     yedek: 'departman cirosu fiili çalışma saatine göre dağıtıldı',
     esanlam: ['kisiselciro', 'kisiselcirotl', 'kisiselsatis', 'ciro', 'satis', 'satistutari', 'satiscirosu'] },
+  /* Bordro ve puantajdan gelen fiili tutarlar (Humanius aktarımı ya da elle giriş). Yoksa kart bilgisiyle hesaplanır:
+     bu tahmin değil, kartta kayıtlı ücretle yapılan hesaptır; soru-cevap formunda sorulmaz. */
+  { anahtar: 'bordro_brut', ad: 'Bordro brüt ücret', birim: 'TL', sablon: 'Bordro Brüt Ücret (TL)', kartYedekli: true,
+    yedek: 'karttaki aylık brüt ücretle hesaplandı', esanlam: [] },
+  { anahtar: 'bordro_fm_tutar', ad: 'Bordro fazla mesai ücreti', birim: 'TL', sablon: 'Bordro Fazla Mesai Ücreti (TL)', kartYedekli: true,
+    yedek: 'fazla mesai saatinden yasal çarpanla hesaplandı', esanlam: [] },
+  { anahtar: 'bordro_ikramiye', ad: 'Bordro ikramiye', birim: 'TL', sablon: 'Bordro İkramiye (TL)', kartYedekli: true,
+    yedek: 'karttaki yıllık ikramiyenin dönem payı alındı', esanlam: [] },
+  { anahtar: 'bordro_yan_hak', ad: 'Bordro yan haklar', birim: 'TL', sablon: 'Bordro Yan Haklar (TL)', kartYedekli: true,
+    yedek: 'karttaki aylık yan haklarla hesaplandı', esanlam: [] },
+  { anahtar: 'bordro_sgk_isveren', ad: 'Bordro SGK ve işsizlik işveren payı', birim: 'TL', sablon: 'Bordro SGK + İşsizlik İşveren Payı (TL)', kartYedekli: true,
+    yedek: 'yasal oranlar ve teşvik puanıyla hesaplandı', esanlam: [] },
+  { anahtar: 'fiili_calisma_saat', ad: 'Puantaj normal çalışma', birim: 'saat', sablon: 'Puantaj Normal Çalışma (saat)', kartYedekli: true,
+    yedek: 'iş takvimi, tatil, izin ve rapor günlerinden hesaplandı', esanlam: [] },
 ];
+/** Kart bilgisiyle hesaplanabilen bordro/puantaj alanları: maliyet bileşeni → alan */
+const BORDRO_BILESEN = { ucret: 'bordro_brut', fazla_mesai: 'bordro_fm_tutar', ikramiye: 'bordro_ikramiye', yan_hak: 'bordro_yan_hak', sgk: 'bordro_sgk_isveren' };
 const KISI_ALAN = Object.fromEntries(KISI_ALANLARI.map(a => [a.anahtar, a]));
 
 const DAGITIM = {
@@ -145,7 +161,7 @@ function sorular(analiz, personeller) {
 
   /* Kişi bazında dönem bilgileri */
   const karDep = new Set(Object.entries(g.departmanlar || {}).filter(([, v]) => v?.tur === 'kar').map(([k]) => k));
-  for (const a of KISI_ALANLARI) {
+  for (const a of KISI_ALANLARI.filter(x => !x.kartYedekli)) {
     const hedef = a.yalnizKar ? kapsam.filter(p => karDep.has(p.departman || '(belirtilmemiş)')) : kapsam;
     if (!hedef.length) continue;
     ekle({ grup: 'Kişi bilgileri', yol: ['kisi_alanlari', a.anahtar], tur: 'kaynak',
@@ -278,8 +294,16 @@ function katkiHesapla(analiz, personeller, parametreler) {
   const uyar = (u) => { if (!uyarilar.includes(u)) uyarilar.push(u); };
   const eksikler = [];   // "bilgi bulunamadı" kayıtları: { konu, sonuc }
 
-  const kapsam = personeller.filter(p => calisiyorMu(p, bas, bit));
-  if (!kapsam.length) throw new Error('Seçilen dönemde çalışan personel yok');
+  const kv0 = (p, alan) => (g.kisi_alanlari?.[alan] === 'veri' ? sayiYa(g.kisiler?.[kisiAnahtari(p)]?.[alan]) : null);
+  const donemdekiler = personeller.filter(p => calisiyorMu(p, bas, bit));
+  // Kartında ücreti olmayan (ör. Humanius personel listesinden gelen) ve bordrosu da aktarılmamış kişinin maliyeti hesaplanamaz
+  const ucretsizler = donemdekiler.filter(p => !(Number(p.brut_ucret) > 0) && kv0(p, 'bordro_brut') === null);
+  const kapsam = donemdekiler.filter(p => !ucretsizler.includes(p));
+  if (ucretsizler.length) {
+    const adlar = ucretsizler.slice(0, 8).map(p => `${p.ad_soyad}${p.sicil_no ? ` (${p.sicil_no})` : ''}`).join(', ');
+    eksikler.push({ konu: 'Ücret bilgisi', sonuc: `${ucretsizler.length} kişinin kartında ücret yok ve bordrosu aktarılmadı; maliyeti hesaplanmadı: ${adlar}${ucretsizler.length > 8 ? ' ve diğerleri' : ''}` });
+  }
+  if (!kapsam.length) throw new Error(donemdekiler.length ? 'Dönemde çalışan kişilerin hiçbirinin ücret bilgisi yok (kart ya da bordro)' : 'Seçilen dönemde çalışan personel yok');
 
   const ucretArtis = sayiYa(ayar.ucret_artis_yuzde);
   const tavanArtis = sayiYa(ayar.tavan_artis_yuzde);
@@ -304,9 +328,13 @@ function katkiHesapla(analiz, personeller, parametreler) {
     const prim = kv(p, 'prim');
     const fm = kv(p, 'fiili_fm_saat');
     const kart = { ...p };
+    // Kartta ücret yoksa aylık ücret bordrodaki dönem brütünün aylık ortalamasıdır (kıdem, ihbar ve izin karşılıkları için)
+    const bBrut = kv(p, 'bordro_brut');
+    const ucretBordrodan = !(Number(p.brut_ucret) > 0) && bBrut !== null && ay > 0;
+    if (ucretBordrodan) kart.brut_ucret = bBrut / ay;
     if (prim !== null && ay > 0) kart.yillik_ikramiye = Number(p.yillik_ikramiye || 0) + prim / ay * 12;
     if (fm !== null && ay > 0) kart.aylik_fazla_mesai_saat = fm / ay;
-    return { p, kart, cBas, cBit, ay, prim, fm };
+    return { p, kart, cBas, cBit, ay, prim, fm, ucretBordrodan };
   });
   const motor = hesapla(kartlar.map(x => x.kart), parametreler, motorIstek);
   motor.uyarilar.forEach(uyar);
@@ -324,7 +352,7 @@ function katkiHesapla(analiz, personeller, parametreler) {
   const karDepler = new Set(), destekDepler = new Set();
   const depAyar = g.departmanlar || {};
 
-  const kisiler = kartlar.map(({ p, cBas, cBit, ay, prim, fm }, i) => {
+  const kisiler = kartlar.map(({ p, kart, cBas, cBit, ay, prim, fm, ucretBordrodan }, i) => {
     const m = motor.kisiler[i];
     const b = m.bilesenler;
     const dep = p.departman || '(belirtilmemiş)';
@@ -350,13 +378,28 @@ function katkiHesapla(analiz, personeller, parametreler) {
         yan_hak: b.yemek + b.yol + b.saglik_sigortasi + b.bes + b.diger_yan_hak + b.amortisman,
         karsilik: b.kidem_karsiligi + b.ihbar_karsiligi, sgk_disi: sgkDisi ?? 0,
       },
+      kaynak: {}, amortisman: b.amortisman,
+      ucret_bordrodan: ucretBordrodan,
+      aylik_brut: kart.brut_ucret,
+      izin_yukumlulugu: Number(p.kullanilmamis_izin_gun || 0) * Number(kart.brut_ucret || 0) / 30,
+      kidem_karsiligi: b.kidem_karsiligi, ihbar_karsiligi: b.ihbar_karsiligi,
       izin_gun: izin, izin_tahmini: izinFiili === null, hak_edilen_izin_gun: m.izin.donemde_hak_edilen_gun,
       izin_bakiyesi_gun: Number(p.kullanilmamis_izin_gun || 0),
       rapor_gun: rapor, fm_saat: fmSaat, fm_fiili: fm !== null,
       prim_bilgisi: prim !== null, sgk_disi_bilgisi: sgkDisi !== null,
       uyarilar: m.uyarilar,
     };
+    // Bordrodan gelen fiili tutar, kart bilgisiyle yapılan hesabın yerine geçer
+    for (const [bilesen, alan] of Object.entries(BORDRO_BILESEN)) {
+      const v = kv(p, alan);
+      k.kaynak[bilesen] = v === null ? 'kart' : 'bordro';
+      if (v !== null) k.bilesen[bilesen] = bilesen === 'yan_hak' ? v + b.amortisman : v;   // zimmet amortismanı bordroda yer almaz
+    }
+    k.kaynak.prim = prim !== null ? 'veri' : 'yok';
+    k.kaynak.sgk_disi = sgkDisi !== null ? 'veri' : 'yok';
     k.personel_maliyeti = Object.values(k.bilesen).reduce((x, y) => x + y, 0);
+    const puantajSaat = kv(p, 'fiili_calisma_saat');
+    k.kaynak.saat = puantajSaat !== null ? 'puantaj' : saatVar ? 'takvim' : 'yok';
     if (saatVar) {
       const t = takvim(cBas, cBit, hGun);
       const diniPay = dini !== null && donemTakvim.isGunu > 0 ? dini * t.isGunu / donemTakvim.isGunu : 0;
@@ -370,11 +413,15 @@ function katkiHesapla(analiz, personeller, parametreler) {
     } else {
       k.is_gunu = k.tatil_gun = k.standart_saat = k.normal_saat = k.fiili_saat = null;
     }
+    if (puantajSaat !== null) { k.normal_saat = puantajSaat; k.fiili_saat = puantajSaat + fmSaat; }
     return k;
   });
+  // Toplam saat ancak her kişinin saati biliniyorsa verilir (eksik kişiyi 0 saymamak için)
+  const saatTam = kisiler.every(k => k.fiili_saat !== null);
+  if (!saatTam && kisiler.some(k => k.fiili_saat !== null)) uyar('Bazı kişilerin çalışma saati puantajdan geldi, diğerlerininki hesaplanamadı; toplam saat ve saatlik maliyet verilmedi');
 
   /* Kişi bazında eksik bilgi özetleri */
-  for (const a of KISI_ALANLARI) {
+  for (const a of KISI_ALANLARI.filter(x => !x.kartYedekli)) {
     const hedef = a.yalnizKar ? kisiler.filter(k => k.departman_turu === 'kar') : kisiler;
     if (!hedef.length) continue;
     const kaynak = g.kisi_alanlari?.[a.anahtar];
@@ -383,7 +430,7 @@ function katkiHesapla(analiz, personeller, parametreler) {
   }
 
   const agirlik = (anahtar) => (k) => {
-    if (anahtar === 'saat') return saatVar ? k.fiili_saat : k.calisilan_gun;
+    if (anahtar === 'saat') return saatTam ? k.fiili_saat : k.calisilan_gun;
     if (anahtar === 'maliyet') return k.personel_maliyeti;
     return k.calisilan_gun;
   };
@@ -428,7 +475,7 @@ function katkiHesapla(analiz, personeller, parametreler) {
     d.genel_gider_payi = topla(d.kisiler, k => k.genel_gider_payi);
     d.tam_maliyet = d.personel_maliyeti + d.genel_gider_payi;
     d.bilesen = Object.fromEntries(Object.keys(d.kisiler[0].bilesen).map(b => [b, topla(d.kisiler, k => k.bilesen[b])]));
-    d.fiili_saat = saatVar ? topla(d.kisiler, k => k.fiili_saat) : null;
+    d.fiili_saat = saatTam ? topla(d.kisiler, k => k.fiili_saat) : null;
     d.standart_saat = saatVar ? topla(d.kisiler, k => k.standart_saat) : null;
     d.fm_saat = topla(d.kisiler, k => k.fm_saat);
     d.izin_gun = topla(d.kisiler, k => k.izin_gun);
@@ -508,13 +555,25 @@ function katkiHesapla(analiz, personeller, parametreler) {
     genel_gider_dagitilan: topla(kisiler, k => k.genel_gider_payi),
     tam_maliyet: topla(kisiler, k => k.tam_maliyet),
     bilesen: Object.fromEntries(Object.keys(kisiler[0].bilesen).map(b => [b, topla(kisiler, k => k.bilesen[b])])),
-    fiili_saat: saatVar ? topla(kisiler, k => k.fiili_saat) : null,
+    fiili_saat: saatTam ? topla(kisiler, k => k.fiili_saat) : null,
     standart_saat: saatVar ? topla(kisiler, k => k.standart_saat) : null,
     fm_saat: topla(kisiler, k => k.fm_saat),
     izin_gun: topla(kisiler, k => k.izin_gun),
     rapor_gun: topla(kisiler, k => k.rapor_gun),
     izin_bakiyesi_gun: topla(kisiler, k => k.izin_bakiyesi_gun),
     destek_maliyeti: destekToplam,
+    izin_yukumlulugu: topla(kisiler, k => k.izin_yukumlulugu),
+    kidem_karsiligi: topla(kisiler, k => k.kidem_karsiligi),
+    ihbar_karsiligi: topla(kisiler, k => k.ihbar_karsiligi),
+    amortisman: topla(kisiler, k => k.amortisman),
+    hak_edilen_izin_gun: topla(kisiler, k => k.hak_edilen_izin_gun),
+    tatil_gun: saatTam ? topla(kisiler, k => k.tatil_gun) : null,
+    normal_saat: saatTam ? topla(kisiler, k => k.normal_saat) : null,
+    // Her maliyet bileşeni için kaç kişide bordrodan, kaçında kart bilgisinden hesaplandı
+    kaynak: Object.fromEntries([...Object.keys(BORDRO_BILESEN), 'prim', 'sgk_disi', 'saat'].map(b => [b,
+      kisiler.reduce((o, k) => { o[k.kaynak[b]] = (o[k.kaynak[b]] || 0) + 1; return o; }, {})])),
+    ucret_bordrodan: kisiler.filter(k => k.ucret_bordrodan).length,
+    ucretsiz: ucretsizler.length,
     ciro: kar.some(d => d.ciro !== null) ? topla(kar, d => d.ciro) : null,
     ciro_tam: kar.length > 0 && kar.every(d => d.ciro !== null),
     brut_kar: tumKarBilinir ? topla(kar, d => d.brut_kar) : null,
@@ -541,6 +600,6 @@ function katkiHesapla(analiz, personeller, parametreler) {
 }
 
 module.exports = {
-  BILINMIYOR, KISI_ALANLARI, DAGITIM, DESTEK_DAGITIM, DEPARTMAN_TUR,
+  BILINMIYOR, KISI_ALANLARI, BORDRO_BILESEN, DAGITIM, DESTEK_DAGITIM, DEPARTMAN_TUR,
   sorular, yanitDogrula, yanitYaz, katkiHesapla, kisiAnahtari, calisiyorMu, takvim, aySayisi,
 };

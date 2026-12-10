@@ -85,6 +85,29 @@ export const pm = {
     indir(r.data, `personel-maliyet-katki-raporu-${a.baslangic}-${a.bitis}.docx`);
   },
 
+  /* ── Humanius aktarımı ── */
+  humaniusTanimlar: ()      => client.get(B + '/humanius/tanimlar').then(r => r.data),
+  humaniusGunluk:   (analizId) => client.get(B + '/humanius/gunluk', { params: { analiz_id: analizId || undefined } }).then(r => r.data),
+  /** d: { dosya, analiz_id?, sayfa?, eslesme? } — kaydet=false → önizleme */
+  humaniusAktar: (tur, d, kaydet) => {
+    const f = new FormData();
+    f.append('dosya', d.dosya);
+    if (d.analiz_id) f.append('analiz_id', String(d.analiz_id));
+    if (d.sayfa) f.append('sayfa', d.sayfa);
+    if (d.eslesme) f.append('eslesme', JSON.stringify(d.eslesme));
+    return client.post(`${B}/humanius/${tur}/${kaydet ? 'kaydet' : 'onizle'}`, f, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data);
+  },
+  humaniusGeriAl: (tur, analizId) => client.delete(`${B}/humanius/${tur}/donem/${analizId}`).then(r => r.data),
+  humaniusSablonIndir: async (tur) => {
+    const r = await blobIstek(() => client.get(`${B}/humanius/${tur}/sablon`, { responseType: 'blob' }));
+    indir(r.data, `humanius-${tur}-sablon.xlsx`);
+  },
+  /** tur: 'kisa' | 'ayrintili' → Word raporu */
+  humaniusRaporIndir: async (a, tur, hazirlayan) => {
+    const r = await blobIstek(() => client.post(`${B}/humanius/rapor/${a.id}`, { tur, hazirlayan }, { responseType: 'blob' }));
+    indir(r.data, `personel-maliyeti-${tur === 'kisa' ? 'ozet' : 'ayrintili'}-${a.baslangic}-${a.bitis}.docx`);
+  },
+
   ikSablonIndir: async () => {
     const r = await client.get(B + '/ik-sablon', { responseType: 'blob' });
     const a = document.createElement('a');
