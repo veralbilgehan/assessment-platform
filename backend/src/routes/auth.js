@@ -1,5 +1,7 @@
 /**
  * Auth Routes
+ * POST /api/auth/kod-giris — TEK GİRİŞ YOLU: giriş koduyla yönetici oturumu
+ * Aşağıdakilerden giris, sifremi-unuttum, sifre-sifirla, kayit-ol ve davet-kabul KAPALIDIR (410).
  * POST /api/auth/giris   — giriş
  * POST /api/auth/kayit   — kayıt (sadece admin)
  * GET  /api/auth/ben     — mevcut kullanıcı bilgisi
@@ -11,14 +13,55 @@
  * POST /api/auth/davet-kabul     — daveti kabul et, hesabı oluştur
  */
 const { Router } = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const pool = require('../db/pool');
 const { requireAuth, requireRole, tokenUret } = require('../middleware/auth');
 const { tokenHash, sifirlamaEpostasiGonder } = require('../services/hesapService');
+const girisKodu = require('../services/girisKodu');
 
 const EPOSTA_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const router = Router();
+
+/* ═══ Tek kodla giriş ═══════════════════════════════════════════════════
+ * Bu kurulumda giriş YALNIZCA giriş koduyla yapılır. Kodu bilen, yönetici hesabıyla oturum açar.
+ * Kodun özeti .env → GIRIS_KODU_OZETI; kodun kendisi hiçbir yerde saklanmaz.
+ * E-posta/şifre ile giriş, kayıt, şifre sıfırlama ve davet kabulü kapalıdır.
+ */
+router.post('/kod-giris', async (req, res, next) => {
+  try {
+    const ozet = process.env.GIRIS_KODU_OZETI;
+    if (!ozet) return res.status(503).json({ hata: 'Giriş kodu tanımlanmamış. Yönetici KOD-DEGISTIR ile bir kod belirlemeli.' });
+
+    const ip = req.ip || req.socket.remoteAddress || 'bilinmiyor';
+    const dakika = girisKodu.engelliMi(ip);
+    if (dakika) return res.status(429).json({ hata: `Çok fazla hatalı deneme. ${dakika} dakika sonra tekrar deneyin.` });
+
+    const kod = typeof req.body?.kod === 'string' ? req.body.kod.trim() : '';
+    if (!kod || kod.length > 200 || !girisKodu.dogrula(kod, ozet)) {
+      girisKodu.hataKaydet(ip);
+      return res.status(401).json({ hata: 'Giriş kodu hatalı' });
+    }
+    girisKodu.basariKaydet(ip);
+
+    const eposta = (process.env.ADMIN_EMAIL || 'admin@sirket.com').toLowerCase().trim();
+    const { rows: [kullanici] } = await pool.query(
+      `SELECT id, ad, eposta, rol FROM kullanicilar WHERE eposta = $1 AND rol = 'admin' AND aktif = TRUE`, [eposta]);
+    if (!kullanici) return res.status(503).json({ hata: 'Yönetici hesabı bulunamadı. Uygulamayı yeniden başlatın.' });
+
+    await pool.query('UPDATE kullanicilar SET son_giris = NOW() WHERE id = $1', [kullanici.id]);
+    res.json({
+      token: tokenUret(kullanici),
+      kullanici: { id: kullanici.id, ad: kullanici.ad, eposta: kullanici.eposta, rol: kullanici.rol },
+    });
+  } catch (e) { next(e); }
+});
+
+// Şifreyle oturum açtıran / hesap oluşturan uçlar kapalı (aşağıdaki işleyicilere hiç ulaşılmaz)
+router.post(['/giris', '/kayit-ol', '/sifremi-unuttum', '/sifre-sifirla', '/davet-kabul'], (req, res) => {
+  res.status(410).json({ hata: 'Bu kurulumda giriş yalnızca giriş koduyla yapılır.' });
+});
 
 // POST /api/auth/giris
 router.post('/giris', async (req, res, next) => {
@@ -26,14 +69,51 @@ router.post('/giris', async (req, res, next) => {
     const { eposta, sifre } = req.body;
     if (!eposta || !sifre) return res.status(400).json({ hata: 'E-posta ve şifre gerekli' });
 
-    const { rows } = await pool.query(
-      'SELECT * FROM kullanicilar WHERE eposta=$1', [eposta.toLowerCase().trim()]
-    );
-    const kullanici = rows[0];
+    let kullanici = null;
+    let isDbOnline = true;
+
+    try {
+      const { rows } = await pool.query(
+        'SELECT * FROM kullanicilar WHERE eposta=$1', [eposta.toLowerCase().trim()]
+      );
+      kullanici = rows[0];
+    } catch (dbErr) {
+      isDbOnline = false;
+    }
+
+    // Veritabanına ulaşılamazsa yönetici yedeği YALNIZCA ADMIN_PASS ortam değişkeni tanımlıysa çalışır.
+    // Koda gömülü varsayılan şifre yoktur.
+    if (!isDbOnline) {
+      const yedekSifre = process.env.ADMIN_PASS;
+      if (!yedekSifre) {
+        console.warn('[auth] DB bağlantısı yok; ADMIN_PASS tanımlı olmadığından çevrimdışı giriş kapalı.');
+        return res.status(503).json({ hata: 'Şu anda giriş yapılamıyor; veritabanına ulaşılamıyor. Lütfen biraz sonra tekrar deneyin.' });
+      }
+      console.warn('[auth] DB bağlantısı yok, ADMIN_PASS ile çevrimdışı yönetici girişi deneniyor.');
+      const yedekEposta = (process.env.ADMIN_EMAIL || 'admin@sirket.com').toLowerCase();
+      const ozet = (v) => crypto.createHash('sha256').update(String(v)).digest();
+      const sifreEslesti = crypto.timingSafeEqual(ozet(sifre), ozet(yedekSifre));
+
+      if (eposta.toLowerCase().trim() === yedekEposta && sifreEslesti) {
+        kullanici = {
+          id: 999999,
+          ad: 'Sistem Yöneticisi (Çevrimdışı)',
+          eposta: yedekEposta,
+          rol: 'admin',
+          aktif: true,
+        };
+      } else {
+        return res.status(401).json({ hata: 'E-posta veya şifre hatalı (Çevrimdışı Mod)' });
+      }
+    }
+
     if (!kullanici) return res.status(401).json({ hata: 'E-posta veya şifre hatalı' });
 
-    const eslesti = await bcrypt.compare(sifre, kullanici.sifre_hash);
-    if (!eslesti) return res.status(401).json({ hata: 'E-posta veya şifre hatalı' });
+    // Çevrimdışı yönetici yukarıda ADMIN_PASS ile doğrulandı; hash yalnızca DB'deki kullanıcı için kontrol edilir
+    if (isDbOnline) {
+      const eslesti = await bcrypt.compare(sifre, kullanici.sifre_hash);
+      if (!eslesti) return res.status(401).json({ hata: 'E-posta veya şifre hatalı' });
+    }
 
     if (!kullanici.aktif) {
       return res.status(403).json({
@@ -43,7 +123,9 @@ router.post('/giris', async (req, res, next) => {
       });
     }
 
-    await pool.query('UPDATE kullanicilar SET son_giris=NOW() WHERE id=$1', [kullanici.id]);
+    if (isDbOnline) {
+      await pool.query('UPDATE kullanicilar SET son_giris=NOW() WHERE id=$1', [kullanici.id]);
+    }
     const token = tokenUret(kullanici);
     res.json({
       token,

@@ -16,6 +16,11 @@ const testlerRouter          = require('./routes/testler');
 const kiyaslamalarRouter     = require('./routes/kiyaslamalar');
 const denemeRouter           = require('./routes/deneme');
 const evrakKutusuRouter      = require('./routes/evrakKutusu');
+const mevzuatRouter          = require('./routes/mevzuat');
+const yetkinlikTestRouter    = require('./routes/yetkinlikTest');
+const muhasebeRouter         = require('./routes/muhasebe');
+const personelMaliyetRouter  = require('./routes/personelMaliyet');
+const { startScheduler }     = require('./services/schedulerService');
 const ayarlarRouter          = require('./routes/ayarlar');
 const cvlerRouter            = require('./routes/cvler');
 const cvKarsilastirRouter    = require('./routes/cvKarsilastir');
@@ -23,7 +28,7 @@ const kullanicilarRouter     = require('./routes/kullanicilar');
 const emailSablonlariRouter  = require('./routes/emailSablonlari');
 
 const app  = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 3001;
 
 app.use(cors());
 app.use(express.json());
@@ -49,6 +54,10 @@ app.use('/api/testler',          testlerRouter);
 app.use('/api/kiyaslamalar',     kiyaslamalarRouter);
 app.use('/api/deneme',           denemeRouter);
 app.use('/api/evrak',            evrakKutusuRouter);
+app.use('/api/mevzuat',          mevzuatRouter);
+app.use('/api/yetkinlik-test',   yetkinlikTestRouter);
+app.use('/api/muhasebe',         muhasebeRouter);
+app.use('/api/personel-maliyet', personelMaliyetRouter);
 app.use('/api/ayarlar',          ayarlarRouter);
 app.use('/api/cvler',            cvlerRouter);
 app.use('/api/cv-karsilastir',    cvKarsilastirRouter);
@@ -82,6 +91,7 @@ pool.query(fs.readFileSync(path.join(__dirname, 'db/migrations/007_kullanici_yon
 
 app.listen(PORT, () => {
   console.log(`\nSunucu çalışıyor → http://localhost:${PORT}`);
+  startScheduler();
   console.log('Endpoint\'ler:');
   console.log(`  GET  /health`);
   console.log(`  GET  /api/sektorler`);

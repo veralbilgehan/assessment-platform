@@ -17,6 +17,15 @@ function GridDesen() {
 /* ─── Modül kartı tanımları ─────────────────────────── */
 const MODULLER = [
   {
+    tab: 'mevzuat',
+    baslik: 'Mevzuat Takip',
+    aciklama: 'Resmi Gazete, KVKK, BTK, EPDK, Rekabet Kurumu, BDDK ve Yargıtay günlük kararları ve AI özetleri',
+    simge: '📜',
+    renk: '#ec4899',
+    gradient: 'linear-gradient(135deg, #ec4899 0%, #be185d 100%)',
+    etiket: 'Mevzuat Takip',
+  },
+  {
     tab: 'belge',
     baslik: 'Belge & Profil',
     aciklama: 'AI destekli doküman analizi, CV okuma ve aday profili oluşturma',
@@ -73,6 +82,7 @@ const MODULLER = [
 ];
 
 const HIZLI_ERISIM = [
+  { tab: 'mevzuat',         etiket: '📜 Mevzuat Takip' },
   { tab: 'belge',           etiket: '📄 Belge & Profil' },
   { tab: 'kiyasla',         etiket: '⚖️ Aday Kıyasla'  },
   { tab: 'akis',            etiket: '🔄 Görev Akışı'    },
@@ -155,12 +165,17 @@ function ModulKarti({ m, onClick }) {
 }
 
 /* ─── Ana bileşen ───────────────────────────────────── */
-export default function Dashboard({ user: _user, onTabChange }) {
+export default function Dashboard({ onTabChange, onMevzuatSearch }) {
   const [aramaQ, setAramaQ] = useState('');
 
+  // Arama: enter veya tıkla → mevzuat takip
   function aramaGit(e) {
     e.preventDefault();
-    onTabChange('evrak');
+    if (onMevzuatSearch) {
+      onMevzuatSearch(aramaQ);
+    } else {
+      onTabChange('mevzuat');
+    }
   }
 
   return (
@@ -183,7 +198,7 @@ export default function Dashboard({ user: _user, onTabChange }) {
             <input
               value={aramaQ}
               onChange={e => setAramaQ(e.target.value)}
-              placeholder="Aday adı, test, belge veya rapor ara..."
+              placeholder="Resmi Gazete, KVKK, BTK, EPDK, Rekabet Kurumu, BDDK veya Yargıtay kararlarını arayın..."
               style={{
                 width: '100%',
                 padding: '0.75rem 1rem 0.75rem 2.5rem',
@@ -211,7 +226,7 @@ export default function Dashboard({ user: _user, onTabChange }) {
           </button>
           <button
             type="button"
-            onClick={() => onTabChange('evrak')}
+            onClick={() => onTabChange('mevzuat')}
             style={{
               padding: '0.75rem 1.25rem',
               background: 'transparent',
@@ -225,7 +240,7 @@ export default function Dashboard({ user: _user, onTabChange }) {
             onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)'; }}
             onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.color = 'var(--muted)'; }}
           >
-            📦 Evrak Kutusu
+            📜 Mevzuat Takip
           </button>
         </form>
 

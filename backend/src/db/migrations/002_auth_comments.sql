@@ -85,6 +85,6 @@ SELECT y.id, 'Gelişim fırsatları belirlenerek yol haritası çıkarılmalı.'
 FROM yetkinlikler y
 WHERE NOT EXISTS (SELECT 1 FROM yetkinlik_yorumlari WHERE yetkinlik_id = y.id AND tip = 'olumsuz');
 
--- Admin kullanıcı (şifre: Admin2024!)
+-- Admin kullanıcı (şifre .env içindeki ADMIN_PASS'tan alınır)
 -- Hash bcrypt ile uygulama katmanında üretilecek; burada placeholder
 -- Gerçek hash app.js'deki migrate() ile eklenir

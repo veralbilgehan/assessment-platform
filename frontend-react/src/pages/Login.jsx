@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
-import { apiSifremiUnuttum, apiKayitOl, hataMesaji } from '../api/index.js';
-import { Alan, SifreAlani, Uyari, AnaDugme, Baglanti } from '../components/FormAlanlari.jsx';
+import { Alan, Uyari, AnaDugme } from '../components/FormAlanlari.jsx';
 
 /* ─── Logo SVG ───────────────────────────────────────── */
 function Logo({ size = 48 }) {
@@ -55,63 +54,24 @@ function DotPattern() {
 export default function Login() {
   const { girisYap } = useAuth();
   const navigate = useNavigate();
-  // 'giris' | 'unuttum' | 'kayit'
-  const [mod, setMod] = useState('giris');
-  const [form, setForm] = useState({ ad: '', soyad: '', sirket: '', eposta: '', sifre: '', sifre2: '' });
+  const [kod, setKod] = useState('');
   const [hata, setHata] = useState('');
-  const [bilgi, setBilgi] = useState('');
   const [yukleniyor, setYukleniyor] = useState(false);
 
-  const alan = (k) => ({ value: form[k], onChange: e => setForm(f => ({ ...f, [k]: e.target.value })) });
-
-  function modDegistir(yeni) {
-    setMod(yeni);
-    setHata('');
-    setBilgi('');
-    setForm(f => ({ ...f, sifre: '', sifre2: '' }));
-  }
-
+  // Giriş yalnızca giriş koduyla yapılır; kodu bilen yönetici olarak oturum açar
   async function handleSubmit(e) {
     e.preventDefault();
     setHata('');
-    setBilgi('');
-    if (mod === 'kayit' && form.sifre !== form.sifre2) {
-      setHata('Şifreler eşleşmiyor');
-      return;
-    }
     setYukleniyor(true);
     try {
-      if (mod === 'giris') {
-        await girisYap(form.eposta, form.sifre);
-        navigate('/app');
-      } else if (mod === 'unuttum') {
-        const d = await apiSifremiUnuttum(form.eposta);
-        setBilgi(d.mesaj);
-      } else {
-        const d = await apiKayitOl({
-          ad: form.ad, soyad: form.soyad, sirket: form.sirket,
-          eposta: form.eposta, sifre: form.sifre,
-        });
-        modDegistir('giris');
-        setBilgi(d.mesaj);
-      }
+      await girisYap(kod.trim());
+      navigate('/app');
     } catch (err) {
-      setHata(mod === 'giris' ? err.message : hataMesaji(err));
+      setHata(err.message);
     } finally {
       setYukleniyor(false);
     }
   }
-
-  const basliklar = {
-    giris:   ['Giriş Yapın', 'Hesabınıza erişmek için bilgilerinizi girin'],
-    unuttum: ['Şifremi Unuttum', 'E-posta adresinizi girin, size şifre sıfırlama bağlantısı gönderelim'],
-    kayit:   ['Kayıt Olun', 'Talebiniz yönetici onayından sonra aktifleşir'],
-  };
-  const dugmeMetni = {
-    giris:   ['Giriş Yap →', 'Giriş yapılıyor...'],
-    unuttum: ['Sıfırlama Bağlantısı Gönder', 'Gönderiliyor...'],
-    kayit:   ['Kayıt Ol', 'Kaydediliyor...'],
-  };
 
   return (
     <div style={{
@@ -120,8 +80,15 @@ export default function Login() {
       background: 'var(--bg)',
       fontFamily: "'Segoe UI', system-ui, sans-serif",
     }}>
+      <style>{`
+        @media (max-width: 900px) {
+          .giris-sol { display: none !important; }
+          .giris-sag { flex: 1 1 auto !important; padding: 2rem 1.25rem !important; border-left: 0 !important; }
+        }
+      `}</style>
+
       {/* ─── Sol Panel — Marka ─────────────────────────── */}
-      <div style={{
+      <div className="giris-sol" style={{
         flex: '1 1 50%',
         background: 'linear-gradient(145deg, #0d0f18 0%, #12162a 50%, #0d1520 100%)',
         display: 'flex',
@@ -212,7 +179,7 @@ export default function Login() {
       </div>
 
       {/* ─── Sağ Panel — Form ──────────────────────────── */}
-      <div style={{
+      <div className="giris-sag" style={{
         flex: '0 0 420px',
         display: 'flex',
         flexDirection: 'column',
@@ -227,72 +194,27 @@ export default function Login() {
           {/* Form başlığı */}
           <div style={{ marginBottom: '2rem' }}>
             <h2 style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--text)', margin: '0 0 6px' }}>
-              {basliklar[mod][0]}
+              Giriş Yapın
             </h2>
             <p style={{ color: 'var(--muted)', fontSize: 13, margin: 0 }}>
-              {basliklar[mod][1]}
+              Devam etmek için giriş kodunu yazın
             </p>
           </div>
 
           <form onSubmit={handleSubmit}>
-            {mod === 'kayit' && (
-              <>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <Alan etiket="AD" zorunlu {...alan('ad')} />
-                  <Alan etiket="SOYAD" zorunlu {...alan('soyad')} />
-                </div>
-                <Alan etiket="ŞİRKET" placeholder="İsteğe bağlı" {...alan('sirket')} />
-              </>
-            )}
-
-            <Alan etiket="E-POSTA ADRESİ" type="email" zorunlu placeholder="ornek@sirket.com" {...alan('eposta')} />
-
-            {mod !== 'unuttum' && (
-              <SifreAlani etiket="ŞİFRE" minLength={mod === 'kayit' ? 6 : undefined} {...alan('sifre')}
-                style={{ marginBottom: mod === 'giris' ? '0.5rem' : '1.1rem' }} />
-            )}
-            {mod === 'kayit' && (
-              <SifreAlani etiket="ŞİFRE (TEKRAR)" minLength={6} {...alan('sifre2')} />
-            )}
-
-            {mod === 'giris' && (
-              <div style={{ textAlign: 'right', fontSize: 12, marginBottom: '1.5rem' }}>
-                <Baglanti onClick={() => modDegistir('unuttum')}>Şifremi Unuttum</Baglanti>
-              </div>
-            )}
+            <Alan etiket="GİRİŞ KODU" zorunlu type="text" autoFocus autoComplete="off"
+              autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-label="Giriş kodu"
+              value={kod} onChange={e => setKod(e.target.value)} style={{ marginBottom: '1.5rem' }} />
 
             <Uyari tur="hata">{hata}</Uyari>
-            <Uyari tur="bilgi">{bilgi}</Uyari>
 
-            <AnaDugme yukleniyor={yukleniyor} yukleniyorMetni={dugmeMetni[mod][1]}>
-              {dugmeMetni[mod][0]}
+            <AnaDugme yukleniyor={yukleniyor} yukleniyorMetni="Giriş yapılıyor...">
+              Giriş Yap →
             </AnaDugme>
           </form>
 
-          {mod === 'giris' && (
-            <div style={{
-              marginTop: '1.5rem',
-              padding: '0.75rem 1rem',
-              background: 'var(--surface2)',
-              border: '1px solid var(--border)',
-              borderRadius: 8,
-            }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 4, letterSpacing: '0.05em' }}>
-                🔑 DEMO HESABI
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--muted)', fontFamily: 'monospace' }}>
-                admin@sirket.com / Admin2024!
-              </div>
-            </div>
-          )}
-
-          {/* Alt not */}
           <p style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 12, marginTop: '1.5rem' }}>
-            {mod === 'giris' ? (
-              <>Hesabınız yok mu? <Baglanti onClick={() => modDegistir('kayit')}>Kayıt Ol</Baglanti></>
-            ) : (
-              <Baglanti onClick={() => modDegistir('giris')}>← Giriş ekranına dön</Baglanti>
-            )}
+            Kodu bilmiyorsanız yöneticinizle iletişime geçin
           </p>
         </div>
       </div>

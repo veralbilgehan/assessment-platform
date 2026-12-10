@@ -145,7 +145,6 @@ KURALLAR:
       const stream = getClient().messages.stream({
         model: 'claude-opus-4-7',
         max_tokens: 6000,
-        output_config: { effort: 'low' }, // Daha hızlı çıktı — soru üretimi derin düşünme gerektirmez
         messages: [{ role: 'user', content: prompt }],
       });
 
@@ -441,7 +440,6 @@ Profesyonel, yapıcı ve motive edici bir dil kullan. Toplam 250-350 kelime.`;
     const stream = getClient().messages.stream({
       model: 'claude-opus-4-7',
       max_tokens: 1500,
-      thinking: { type: 'adaptive' },
       messages: [{ role: 'user', content: prompt }],
     });
 
